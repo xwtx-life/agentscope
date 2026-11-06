@@ -37,6 +37,10 @@ from auth import (
     skillhub_settings_router,
 )
 from auth.skill_submission_router import submission_router
+from auth.management_router import management_router
+from auth.audit_store import AuditStore
+from auth.audit_middleware import AuditMiddleware
+from auth.audit_router import audit_router
 
 
 def _env(*names: str, default: str | None = None) -> str | None:
@@ -247,6 +251,11 @@ so anything you want them to see MUST be sent through `TeamSay`.""",
             allow_methods=["*"],
             allow_headers=["*"],
         ),
+        # Outermost: record method/path/operator/result/time for every API.
+        Middleware(
+            AuditMiddleware,
+            audit_store_factory=lambda: AuditStore(auth_store),
+        ),
     ],
     channels=[
         DingTalkChannel,
@@ -262,6 +271,7 @@ so anything you want them to see MUST be sent through `TeamSay`.""",
 )
 
 app.state.auth_store = auth_store
+app.state.audit_store = AuditStore(auth_store)
 # Skill upload → admin review → publish to the first registered SkillHub.
 _skill_hub = next(iter(app.state.skill_hubs.values()), None)
 app.state.skill_submission_service = SkillSubmissionService(
@@ -274,6 +284,8 @@ app.include_router(department_router)
 app.include_router(custom_models_router)
 app.include_router(skillhub_settings_router)
 app.include_router(submission_router)
+app.include_router(management_router)
+app.include_router(audit_router)
 
 
 @app.on_event("startup")

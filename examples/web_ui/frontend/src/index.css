@@ -26,6 +26,10 @@ body,
 #root {
 	height: 100%;
 	width: 100%;
+	/* App shell owns scrolling (chat MessageScroller, page overflow-auto).
+	   Without this, a broken flex min-height chain grows the document and
+	   clips chat behind overflow-hidden ancestors with no inner scroll. */
+	overflow: hidden;
 }
 
 svg.lucide {
@@ -74,7 +78,8 @@ svg.lucide {
 
 	--accent-foreground: #212121;
 
-	--destructive: #e7000b;
+	--destructive: #dc2626;
+	--destructive-foreground: #ffffff;
 
 	--input: #ebebeb;
 	--ring: rgba(24, 25, 28, 0.22);
@@ -139,6 +144,7 @@ svg.lucide {
 	--color-input: var(--input);
 	--color-border: var(--border);
 	--color-destructive: var(--destructive);
+	--color-destructive-foreground: var(--destructive-foreground);
 	--color-accent-foreground: var(--accent-foreground);
 	--color-accent: var(--accent);
 	--color-muted-foreground: var(--muted-foreground);
@@ -182,7 +188,8 @@ svg.lucide {
 	--muted-foreground: #a3a3a3;
 	--accent: #1e2027;
 	--accent-foreground: #fafafa;
-	--destructive: #ff6467;
+	--destructive: #f87171;
+	--destructive-foreground: #450a0a;
 	--border: rgba(255, 255, 255, 0.1);
 	--input: rgba(255, 255, 255, 0.15);
 	--ring: #737373;

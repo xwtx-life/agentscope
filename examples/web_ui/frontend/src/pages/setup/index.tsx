@@ -24,6 +24,15 @@ interface Props {
 	className?: string;
 }
 
+/** Fixed API URL for this deployment (not user-editable). */
+export const DEFAULT_SERVER_URL = 'http://41.240.32.95:18082';
+
+/** Persist the fixed server URL so every entry path uses it. */
+export function ensureFixedServerUrl(): string {
+	localStorage.setItem('server_url', DEFAULT_SERVER_URL);
+	return DEFAULT_SERVER_URL;
+}
+
 /** Pull the failing subsystem names out of a 503 body, if it is a health report. */
 function notReadyComponents(detail: string): string {
 	try {
@@ -39,7 +48,7 @@ function notReadyComponents(detail: string): string {
 
 export const SetupPage = ({ onComplete, className }: Props) => {
 	const { t } = useTranslation();
-	const [url, setUrl] = useState(() => localStorage.getItem('server_url') ?? '');
+	const [url] = useState(() => ensureFixedServerUrl());
 	const [checking, setChecking] = useState(false);
 	const [errorMsg, setErrorMsg] = useState('');
 
@@ -59,7 +68,7 @@ export const SetupPage = ({ onComplete, className }: Props) => {
 
 	const handleSubmit = async (e: React.FormEvent) => {
 		e.preventDefault();
-		const trimmedUrl = url.trim().replace(/\/+$/, '');
+		const trimmedUrl = ensureFixedServerUrl();
 
 		setChecking(true);
 		setErrorMsg('');
@@ -69,7 +78,6 @@ export const SetupPage = ({ onComplete, className }: Props) => {
 				setErrorMsg(t('setup.errorNotAgentScope'));
 				return;
 			}
-			localStorage.setItem('server_url', trimmedUrl);
 			onComplete();
 		} catch (err) {
 			setErrorMsg(describeFailure(err));
@@ -96,11 +104,12 @@ export const SetupPage = ({ onComplete, className }: Props) => {
 									<Input
 										id="server-url-input"
 										type="url"
-										placeholder={t('setup.serverUrlPlaceholder')}
 										value={url}
-										onChange={(e) => setUrl(e.target.value)}
+										readOnly
+										disabled
 										required
 									/>
+									<FieldDescription>{t('setup.serverUrlFixed')}</FieldDescription>
 								</Field>
 								{errorMsg && (
 									<Alert variant="destructive">

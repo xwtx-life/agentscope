@@ -302,6 +302,7 @@ export function ChannelForm({ value, onChange, agents, channelTypes, mode }: Pro
 						className="min-w-0 flex-1"
 						value={value.chatModelConfig}
 						onChange={(v) => set('chatModelConfig', v)}
+						allowClear
 					/>
 					<ModelParametersPopover
 						selectedModel={value.chatModelConfig}

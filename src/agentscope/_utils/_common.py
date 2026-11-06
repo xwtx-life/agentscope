@@ -92,6 +92,86 @@ def _normalize_local_path(path: str) -> str:
     return os.path.abspath(os.path.expanduser(path))
 
 
+def _sanitize_tool_arguments_dict(json_str: str | None) -> dict:
+    """Parse tool-call arguments for APIs that expect a dict.
+
+    Truncated or malformed argument strings (interrupted streaming,
+    ``max_tokens``, context compression) are repaired when possible and
+    otherwise degrade to ``{}``. Formatters must use this (or
+    :func:`_sanitize_tool_arguments_json_str`) when replaying history so a
+    single bad tool call cannot permanently 400 the session.
+
+    Args:
+        json_str (`str | None`):
+            The raw tool-call arguments JSON string.
+
+    Returns:
+        `dict`:
+            A dictionary suitable for provider APIs that take object input.
+    """
+    try:
+        return _json_loads_with_repair(json_str or "{}")
+    except ToolJSONDecodeError:
+        logger.warning(
+            "Irreparable tool-call arguments (len=%d); "
+            "using {} for API replay.",
+            len(json_str or ""),
+        )
+        return {}
+
+
+def _sanitize_tool_arguments_json_str(json_str: str | None) -> str:
+    """Return a JSON-object string safe to replay as tool-call ``arguments``.
+
+    OpenAI-compatible APIs (and many proxies / vLLM gateways) parse
+    ``tool_calls[].function.arguments`` with ``json.loads`` on every
+    request. An unterminated string left in session history then fails
+    every subsequent turn with ``Unterminated string`` / HTTP 400.
+    Valid object JSON is passed through unchanged; anything else is
+    repaired or replaced with ``"{}"``.
+
+    Args:
+        json_str (`str | None`):
+            The raw tool-call arguments JSON string.
+
+    Returns:
+        `str`:
+            A JSON object string (at worst ``"{}"``).
+    """
+    text = json_str if json_str is not None else ""
+    if not text.strip():
+        return "{}"
+
+    try:
+        parsed = json.loads(text)
+        if isinstance(parsed, dict):
+            return text
+        logger.warning(
+            "Tool-call arguments JSON decoded to %s, not an object; "
+            "replacing with {} for API replay.",
+            type(parsed).__name__,
+        )
+        return "{}"
+    except json.JSONDecodeError:
+        pass
+
+    try:
+        repaired = _json_loads_with_repair(text)
+    except ToolJSONDecodeError:
+        logger.warning(
+            "Irreparable tool-call arguments (len=%d); "
+            "using {} for API replay.",
+            len(text),
+        )
+        return "{}"
+
+    logger.warning(
+        "Repaired malformed tool-call arguments (len=%d) for API replay.",
+        len(text),
+    )
+    return json.dumps(repaired, ensure_ascii=False)
+
+
 def _json_loads_with_repair(
     json_str: str,
     schema: dict | None = None,

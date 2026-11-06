@@ -24,6 +24,7 @@ import MCPSvg from '@/assets/images/mcp.svg?react';
 import { ChatContent } from '@/components/chat/ChatContent.tsx';
 import { SubagentHitlCard } from '@/components/chat/SubagentHitlCard';
 import { CreateCredentialDialog } from '@/components/dialog/CreateCredentialDialog';
+import { ChatSessionProvider } from '@/context/ChatSessionContext';
 import { KnowledgeBasePanel } from '@/components/panel/KnowledgeBasePanel';
 import { PanelDock, type PanelDescriptor, type PanelKey } from '@/components/panel/PanelDock.tsx';
 import { PermissionPanel } from '@/components/panel/PermissionPanel';
@@ -747,15 +748,21 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged }: ChatView
 	};
 
 	return (
-		<>
-			<main className="flex size-full">
-				<ResizablePanelGroup orientation="horizontal">
+		<ChatSessionProvider agentId={agentId} sessionId={sessionId}>
+			<main className="flex size-full min-h-0 overflow-hidden">
+				<ResizablePanelGroup
+					orientation="horizontal"
+					className="min-h-0"
+				>
 					<ResizablePanel
-						className="flex flex-1 rounded-[22px] bg-card shadow-panel"
+						className="relative min-h-0 overflow-hidden rounded-[22px] bg-card shadow-panel"
 						minSize="24rem"
 					>
-						<div className="flex flex-col flex-1 min-h-0 min-w-0 overflow-x-hidden p-2">
-							<div className="flex flex-row gap-x-2 justify-between">
+						{/* absolute inset-0: RRP v4 panel inner uses overflow:auto + %
+						    height; pin content to the panel box so MessageScroller
+						    gets a real clientHeight and can scroll. */}
+						<div className="absolute inset-0 flex min-h-0 min-w-0 flex-col overflow-hidden p-2">
+							<div className="flex shrink-0 flex-row justify-between gap-x-2">
 								<div className="flex min-w-0 flex-row items-center gap-x-1">
 									<SidebarTrigger className="md:hidden" />
 									{/* The open session, named opposite its own
@@ -883,9 +890,9 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged }: ChatView
 									</DropdownMenu>
 								</div>
 							</div>
-							<div className="flex flex-1 justify-center min-h-0 overflow-hidden relative [--chat-content-w:48rem]">
+							<div className="relative flex min-h-0 w-full flex-1 flex-col overflow-hidden px-4 md:px-8">
 								<ChatContent
-									className={'max-w-[var(--chat-content-w)] w-full'}
+									className="min-h-0 w-full max-w-none flex-1 overflow-hidden"
 									msgs={msgs}
 									loading={messagesLoading}
 									agentId={agentId}
@@ -925,16 +932,6 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged }: ChatView
 											/>
 										) : null
 									}
-									allowedInputTypes={(
-										selectedModelCard?.input_types ?? []
-									).filter(
-										(t) =>
-											/^(image|video|audio|text)\/.+/.test(t) ||
-											t === 'application/pdf' ||
-											t.startsWith('application/vnd.') ||
-											t.startsWith('application/msword') ||
-											t.startsWith('application/vnd.openxmlformats'),
-									)}
 									fileProcessor={async (file) => {
 										const filePath = (file as File & { path?: string }).path;
 										if (filePath) {
@@ -990,6 +987,6 @@ export function ChatViewport({ agentId, sessionId, onSessionsChanged }: ChatView
 				</ResizablePanelGroup>
 			</main>
 			<CreateCredentialDialog open={credentialOpen} onOpenChange={setCredentialOpen} />
-		</>
+		</ChatSessionProvider>
 	);
 }

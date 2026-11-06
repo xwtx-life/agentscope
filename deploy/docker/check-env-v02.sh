@@ -5,7 +5,10 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 
 # When running on the live host, auto-fill JWT from v0.1 before validating.
 if [[ "${SKIP_PULL_V01_SECRETS:-0}" != "1" ]] && command -v docker >/dev/null 2>&1; then
-    if docker ps --format '{{.Names}}' 2>/dev/null \
+    # Read names into a var — `docker ps | awk` under pipefail is fine here
+    # (awk reads to END), but keep the pattern consistent / robust.
+    _names="$(docker ps --format '{{.Names}}' 2>/dev/null || true)"
+    if printf '%s\n' "${_names}" \
         | awk 'tolower($0) ~ /agentscope-api/ && tolower($0) !~ /v2/ { found=1 } END { exit !found }'
     then
         bash ./pull-v01-secrets.sh .env.v02
@@ -27,13 +30,25 @@ if [[ -z "$jwt" || "$jwt" == replace-with-* ]]; then
     fi
 fi
 
-network="$(grep -E '^V01_DOCKER_NETWORK=' .env.v02 | tail -n 1 | cut -d= -f2- || true)"
+network="$(grep -E '^V01_DOCKER_NETWORK=' .env.v02 | tail -n 1 | cut -d= -f2- | tr -d '\r' || true)"
 network="${network:-agentscope-stack_default}"
+case "${network}" in
+    bridge|host|none|ingress)
+        echo "V01_DOCKER_NETWORK='${network}' is not the stack network." >&2
+        echo "v2 must join the same network as Redis (usually *agentscope*)." >&2
+        echo "Fix:" >&2
+        echo "  docker network ls | grep -i agentscope" >&2
+        echo "  bash ./pull-v01-secrets.sh" >&2
+        echo "  # or: sed -i 's|^V01_DOCKER_NETWORK=.*|V01_DOCKER_NETWORK=<name>|' .env.v02" >&2
+        exit 1
+        ;;
+esac
 if ! docker network inspect "$network" >/dev/null 2>&1; then
-    echo "Docker network '${network}' not found. Is v0.1 running?" >&2
-    echo "Check: docker network ls | grep agentscope" >&2
+    echo "Docker network '${network}' not found. Is v0.1 stack still present?" >&2
+    echo "Check: docker network ls | grep -i agentscope" >&2
     exit 1
 fi
+echo "Stack network: ${network}"
 
 for vol_key in V01_VOLUME_WORKSPACES V01_VOLUME_BLOBS V01_VOLUME_SKILL_SUBMISSIONS; do
     vol="$(grep -E "^${vol_key}=" .env.v02 | tail -n 1 | cut -d= -f2- || true)"

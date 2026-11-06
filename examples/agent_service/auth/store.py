@@ -72,6 +72,7 @@ class AuthStore:
     TENANT_MEMBERS = "agentscope:auth:tenant:{tenant_id}:memberships"
     CUSTOM_MODELS_KEY = "agentscope:auth:custom_models:{credential_id}"
     SKILLHUB_SETTINGS_KEY = "agentscope:skillhub:settings"
+    TRASH_SETTINGS_KEY = "agentscope:settings:trash"
 
     def __init__(
         self,
@@ -645,6 +646,33 @@ class AuthStore:
         await self._save_custom_models(credential_id, models)
         return card
 
+    async def update_custom_model(
+        self,
+        credential_id: str,
+        model_name: str,
+        card: CustomModelCard,
+    ) -> CustomModelCard:
+        """Replace one custom model; ``card.name`` may rename the id."""
+        await self._ensure_client()
+        models = await self.list_custom_models(credential_id)
+        idx = next((i for i, m in enumerate(models) if m.name == model_name), -1)
+        if idx < 0:
+            raise ValueError("model not found")
+        new_name = card.name.strip()
+        if not new_name:
+            raise ValueError("model name is required")
+        if new_name != model_name and any(m.name == new_name for m in models):
+            raise ValueError("model already exists")
+        updated = card.model_copy(
+            update={
+                "name": new_name,
+                "label": (card.label or new_name).strip() or new_name,
+            },
+        )
+        models[idx] = updated
+        await self._save_custom_models(credential_id, models)
+        return updated
+
     async def delete_custom_model(self, credential_id: str, model_name: str) -> bool:
         await self._ensure_client()
         models = await self.list_custom_models(credential_id)
@@ -689,4 +717,31 @@ class AuthStore:
         await self.client.set(
             self.SKILLHUB_SETTINGS_KEY,
             json.dumps({"base_url": base_url, "token": token}),
+        )
+
+    async def get_trash_settings(self) -> dict[str, Any]:
+        """Soft-delete retention policy (days before physical purge)."""
+        await self._ensure_client()
+        raw = await self.client.get(self.TRASH_SETTINGS_KEY)
+        if not raw:
+            return {"retention_days": 7}
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError:
+            return {"retention_days": 7}
+        if not isinstance(data, dict):
+            return {"retention_days": 7}
+        try:
+            days = int(data.get("retention_days", 7))
+        except (TypeError, ValueError):
+            days = 7
+        return {"retention_days": max(1, min(days, 365))}
+
+    async def set_trash_settings(self, *, retention_days: int) -> None:
+        await self._ensure_client()
+        await self.client.set(
+            self.TRASH_SETTINGS_KEY,
+            json.dumps(
+                {"retention_days": max(1, min(int(retention_days), 365))},
+            ),
         )

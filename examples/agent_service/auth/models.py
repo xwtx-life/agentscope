@@ -128,15 +128,24 @@ class CreateUserRequest(BaseModel):
         return (self.tenant_id or self.department_id).strip()
 
 
+CustomModelKind = Literal["chat", "embedding"]
+
+
 class CustomModelCard(BaseModel):
-    """User-defined chat model id under a credential."""
+    """User-defined chat or embedding model id under a credential."""
 
     name: str = Field(min_length=1, max_length=256)
     label: str | None = Field(default=None, max_length=256)
+    kind: CustomModelKind = "chat"
     context_size: int = Field(default=128_000, gt=0)
     output_size: int = Field(default=8192, gt=0)
+    """Chat max output tokens; ignored for embedding."""
+    dimensions: int | None = Field(default=None, gt=0)
+    """Required when ``kind`` is ``embedding``."""
     input_types: list[str] = Field(default_factory=lambda: ["text/plain"])
     output_types: list[str] = Field(default_factory=lambda: ["text/plain"])
+    parameters: dict = Field(default_factory=dict)
+    extra_body: dict | None = None
 
 
 class CustomModelCreate(BaseModel):
@@ -144,22 +153,31 @@ class CustomModelCreate(BaseModel):
 
     name: str = Field(min_length=1, max_length=256)
     label: str | None = Field(default=None, max_length=256)
+    kind: CustomModelKind = "chat"
     context_size: int = Field(default=128_000, gt=0)
     output_size: int = Field(default=8192, gt=0)
+    dimensions: int | None = Field(default=None, gt=0)
+    parameters: dict = Field(default_factory=dict)
+    extra_body: dict | None = None
 
 
 class CustomModelPublic(BaseModel):
-    """Wire shape matching AgentScope ``ModelCard`` for the Web UI."""
+    """Wire shape for the Web UI (chat ``ModelCard`` or embedding card)."""
 
-    type: Literal["chat_model"] = "chat_model"
+    type: Literal["chat_model", "embedding_model"] = "chat_model"
     name: str
     label: str
     status: Literal["active"] = "active"
     deprecated_at: None = None
+    kind: CustomModelKind = "chat"
     input_types: list[str]
     output_types: list[str]
-    context_size: int
-    output_size: int
+    context_size: int | None = None
+    output_size: int | None = None
+    dimensions: int | None = None
+    supported_dimensions: list[int] | None = None
     parameter_schema: dict = Field(default_factory=dict)
     parameters_overrides: dict = Field(default_factory=dict)
+    parameters: dict = Field(default_factory=dict)
+    extra_body: dict | None = None
     custom: bool = True

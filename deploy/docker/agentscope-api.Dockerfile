@@ -1,5 +1,9 @@
 # Deps-only API runtime. Application code is NOT baked in — mount host
 # src/ + examples/agent_service/ at run time (see compose.v02-parallel.yml).
+#
+# Host-control image: runs as root under privileged compose. Does NOT
+# install Docker CLI — use host docker via:
+#   nsenter -t 1 -m -u -i -n -- docker ps
 FROM node:22-bookworm-slim AS node-runtime
 
 FROM python:3.11-slim-bookworm AS deps
@@ -35,13 +39,20 @@ FROM python:3.11-slim-bookworm
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    HOME=/home/agentscope \
-    PYTHONPATH=/opt/agentscope/src
+    HOME=/root \
+    PYTHONPATH=/opt/agentscope/src \
+    HOST_ROOT=/host
 
+# Ops tools for privileged host control. No docker package in the image.
 RUN apt-get update \
     && apt-get install --no-install-recommends -y \
         ca-certificates \
         ripgrep \
+        curl \
+        openssh-client \
+        procps \
+        iproute2 \
+        util-linux \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --home-dir /home/agentscope --shell /usr/sbin/nologin agentscope
 
@@ -63,12 +74,14 @@ RUN mkdir -p \
         /var/lib/agentscope/workspaces \
         /var/lib/agentscope/blobs \
         /var/lib/agentscope/skill_submissions \
+        /host \
     && chown -R agentscope:agentscope \
         /opt/agentscope \
         /var/lib/agentscope \
         /home/agentscope
 
-USER agentscope
+# Default root — compose also sets user: "0:0" for privileged host control.
+# (Non-privileged deploys can override user back to agentscope.)
 
 EXPOSE 8000
 

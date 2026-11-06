@@ -32,7 +32,7 @@ const bubbleVariants = cva(
 				ghost:
 					'border-none *:data-[slot=bubble-content]:rounded-none *:data-[slot=bubble-content]:bg-transparent *:data-[slot=bubble-content]:p-0 [&>[data-slot=bubble-content]:is(button,a):hover]:bg-muted [&>[data-slot=bubble-content]:is(button,a):hover]:text-foreground',
 				destructive:
-					'*:data-[slot=bubble-content]:bg-destructive *:data-[slot=bubble-content]:text-primary-foreground [&>[data-slot=bubble-content]:is(button,a):hover]:opacity-90',
+					'*:data-[slot=bubble-content]:bg-[#dc2626] *:data-[slot=bubble-content]:text-white [&>[data-slot=bubble-content]:is(button,a):hover]:opacity-90',
 			},
 		},
 		defaultVariants: {

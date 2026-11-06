@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """The agent storage class."""
 import warnings
+from datetime import datetime
 from typing import Any, Literal, Self
 
 from pydantic import Field, BaseModel, model_validator
@@ -201,3 +202,7 @@ class AgentRecord(_RecordBase):
 
     data: AgentData
     """The agent data"""
+
+    deleted_at: datetime | None = None
+    """Soft-delete timestamp. ``None`` means the agent is active. Soft-deleted
+    agents are hidden from lists until restored or physically purged."""

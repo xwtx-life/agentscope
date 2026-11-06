@@ -59,7 +59,7 @@ function StatusBadge({ phase }: { phase: UploadPhase }) {
 			case 'ready':
 				return 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400';
 			case 'error':
-				return 'bg-destructive/10 text-destructive';
+				return 'bg-red-50 text-red-700';
 			case 'cancelled':
 				return 'bg-muted text-muted-foreground';
 			case 'queued':

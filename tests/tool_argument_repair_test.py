@@ -1,12 +1,17 @@
 # -*- coding: utf-8 -*-
 """Unittests for the schema-guided repair of the tool call arguments."""
+import json
 import unittest
 from typing import Any
 from unittest.async_case import IsolatedAsyncioTestCase
 
 from utils import AnyString, MockModel
 
-from agentscope._utils._common import _json_loads_with_repair
+from agentscope._utils._common import (
+    _json_loads_with_repair,
+    _sanitize_tool_arguments_dict,
+    _sanitize_tool_arguments_json_str,
+)
 from agentscope.agent import Agent, InjectionConfig
 from agentscope.exception import ToolJSONDecodeError
 from agentscope.message import TextBlock, ToolCallBlock, UserMsg
@@ -139,6 +144,52 @@ class JsonLoadsWithRepairTest(unittest.TestCase):
                             "properties": {"ratio": {"type": "number"}},
                         },
                     )
+
+
+class SanitizeToolArgumentsTest(unittest.TestCase):
+    """Unittests for formatter-side tool-argument sanitization."""
+
+    def test_json_str_passthrough_valid_object(self) -> None:
+        """Valid object JSON is returned unchanged."""
+        raw = '{"path": "a.py", "content": "x"}'
+        self.assertEqual(_sanitize_tool_arguments_json_str(raw), raw)
+
+    def test_json_str_empty_becomes_object(self) -> None:
+        """Empty / whitespace arguments become an empty object string."""
+        for raw in [None, "", "   "]:
+            with self.subTest(raw=raw):
+                self.assertEqual(
+                    _sanitize_tool_arguments_json_str(raw),
+                    "{}",
+                )
+
+    def test_json_str_non_object_becomes_empty_object(self) -> None:
+        """Valid JSON that is not an object is replaced with ``{}``."""
+        for raw in ['"hello"', "[1, 2]", "null", "42"]:
+            with self.subTest(raw=raw):
+                self.assertEqual(
+                    _sanitize_tool_arguments_json_str(raw),
+                    "{}",
+                )
+
+    def test_json_str_truncated_is_repaired_or_replaced(self) -> None:
+        """Truncated arguments (the session-wedge case) stay parseable."""
+        # Unterminated string — the exact failure mode that 400s proxies.
+        truncated = '{"path": "/tmp/a.py", "old_string": "    # Anthropic think'
+        sanitized = _sanitize_tool_arguments_json_str(truncated)
+        parsed = json.loads(sanitized)
+        self.assertIsInstance(parsed, dict)
+        # Round-trip must succeed: this is what the upstream API does.
+        json.loads(sanitized)
+
+    def test_dict_sanitize_never_raises(self) -> None:
+        """Dict sanitizer degrades irreparable input to ``{}``."""
+        self.assertEqual(_sanitize_tool_arguments_dict('"hello"'), {})
+        self.assertEqual(_sanitize_tool_arguments_dict("[1, 2]"), {})
+        self.assertEqual(
+            _sanitize_tool_arguments_dict('{"ok": true}'),
+            {"ok": True},
+        )
 
 
 class ToolCallArgumentRepairTest(IsolatedAsyncioTestCase):

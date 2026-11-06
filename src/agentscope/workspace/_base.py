@@ -568,7 +568,7 @@ class WorkspaceBase:
             RuntimeError:
                 If the workspace has not been initialised yet.
         """
-        from ..tool import Bash, Edit, Glob, Grep, Read, Write
+        from ..tool import Bash, Edit, Glob, Grep, PresentFile, Read, Write
 
         backend = self.get_backend()
         glob_kwargs: dict = {"backend": backend}
@@ -579,6 +579,7 @@ class WorkspaceBase:
             Edit(backend=backend),
             Glob(**glob_kwargs),
             Grep(backend=backend),
+            PresentFile(backend=backend),
             Read(backend=backend),
             Write(backend=backend),
         ]

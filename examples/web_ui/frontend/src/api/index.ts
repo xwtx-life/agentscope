@@ -17,6 +17,27 @@ export { authApi, departmentApi } from './auth';
 export type { AuthUser, Department, TokenResponse } from './auth';
 export { skillhubSettingsApi } from './skillhubSettings';
 export type { SkillHubSettings } from './skillhubSettings';
-export { customModelsApi } from './customModels';
-export type { CustomModelCard } from './customModels';
+export {
+	asEmbeddingModelCard,
+	customModelsApi,
+	isCustomChat,
+	isCustomEmbedding,
+} from './customModels';
+export type { CustomModelCard, CustomModelCreateBody, CustomModelKind } from './customModels';
 export { skillSubmissionApi } from './skillSubmission';
+export { managementApi } from './management';
+export type {
+	ManagedAgent,
+	ManagedSession,
+	TrashAgentItem,
+	TrashSessionItem,
+	AgentUserInfo,
+} from './management';
+export { auditApi } from './audit';
+export type {
+	AuditRecord,
+	AuditListResponse,
+	AuditListParams,
+	AuditOperationType,
+	AuditResult,
+} from './audit';

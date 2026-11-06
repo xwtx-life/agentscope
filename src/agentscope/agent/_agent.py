@@ -2618,12 +2618,37 @@ class Agent:
             async for chunk in self._acting(tool_call):
                 # The ToolResponse is the last and completed tool result here
                 if isinstance(chunk, ToolResponse):
+                    # PresentFile (and similar): keep DataBlocks out of the
+                    # tool card and promote them onto the assistant message
+                    # as chat attachments (same AttachmentGroup as user
+                    # uploads).
+                    result_content: str | list = chunk.content
+                    attachment_blocks: list[DataBlock] = []
+                    if chunk.metadata.get("present_as_attachment"):
+                        attachment_blocks = [
+                            b
+                            for b in chunk.content
+                            if isinstance(b, DataBlock)
+                        ]
+                        result_content = [
+                            b
+                            for b in chunk.content
+                            if not isinstance(b, DataBlock)
+                        ] or [
+                            TextBlock(
+                                text=(
+                                    "File attached below this message for "
+                                    "the user to download."
+                                ),
+                            ),
+                        ]
+
                     tool_result_block = ToolResultBlock(
                         id=tool_call.id,
                         name=tool_call.name,
-                        output=[TextBlock(text=chunk.content)]
-                        if isinstance(chunk.content, str)
-                        else chunk.content,
+                        output=[TextBlock(text=result_content)]
+                        if isinstance(result_content, str)
+                        else result_content,
                         state=chunk.state,
                         metadata=chunk.metadata,
                     )
@@ -2684,6 +2709,35 @@ class Agent:
                             ]
 
                     self._save_to_context([reserved_tool_result_block])
+
+                    if attachment_blocks:
+                        self._save_to_context(attachment_blocks)
+                        for block in attachment_blocks:
+                            yield DataBlockStartEvent(
+                                reply_id=self.state.reply_id,
+                                block_id=block.id,
+                                media_type=block.source.media_type,
+                                name=block.name,
+                            )
+                            if isinstance(block.source, Base64Source):
+                                yield DataBlockDeltaEvent(
+                                    reply_id=self.state.reply_id,
+                                    block_id=block.id,
+                                    media_type=block.source.media_type,
+                                    data=block.source.data,
+                                )
+                            elif isinstance(block.source, URLSource):
+                                yield DataBlockDeltaEvent(
+                                    reply_id=self.state.reply_id,
+                                    block_id=block.id,
+                                    media_type=block.source.media_type,
+                                    url=str(block.source.url),
+                                )
+                            yield DataBlockEndEvent(
+                                reply_id=self.state.reply_id,
+                                block_id=block.id,
+                            )
+
                     # Ends the tool call lifecycle.
                     self._update_tool_call_state(
                         tool_call.id,
@@ -2698,10 +2752,19 @@ class Agent:
                     )
 
                 else:
-                    # Intermediate ToolChunk — convert to streaming events
+                    # Intermediate ToolChunk — convert to streaming events.
+                    # Skip DataBlocks marked for message-level attachment so
+                    # they do not land inside the tool result card.
+                    stream_content: str | list = chunk.content
+                    if chunk.metadata.get("present_as_attachment"):
+                        stream_content = [
+                            b
+                            for b in chunk.content
+                            if isinstance(b, TextBlock)
+                        ]
                     async for evt in self._convert_tool_chunk_to_event(
                         tool_call.id,
-                        chunk.content,
+                        stream_content,
                     ):
                         yield evt
 

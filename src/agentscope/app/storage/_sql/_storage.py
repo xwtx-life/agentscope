@@ -1068,7 +1068,8 @@ class AsyncSQLAlchemyStorage(StorageBase):
                 .scalars()
                 .all()
             )
-        return [_to_record(r, AgentRecord) for r in rows]
+        records = [_to_record(r, AgentRecord) for r in rows]
+        return [r for r in records if r.deleted_at is None]
 
     async def get_agent(
         self,
@@ -1365,7 +1366,8 @@ class AsyncSQLAlchemyStorage(StorageBase):
                 .scalars()
                 .all()
             )
-        return [_to_record(r, SessionRecord) for r in rows]
+        records = [_to_record(r, SessionRecord) for r in rows]
+        return [r for r in records if r.deleted_at is None]
 
     async def get_session(
         self,
@@ -1380,6 +1382,66 @@ class AsyncSQLAlchemyStorage(StorageBase):
         if row is None or row.user_id != user_id:
             return None
         return _to_record(row, SessionRecord)
+
+    async def put_session_record(
+        self,
+        user_id: str,
+        record: SessionRecord,
+    ) -> None:
+        """Overwrite an existing session record in place."""
+        record.updated_at = _utcnow()
+        async with self._session() as sess:
+            row = await sess.get(SessionRow, record.id)
+            if row is None or row.user_id != user_id:
+                raise KeyError(f"Session {record.id!r} not found.")
+            new_row = _from_record(SessionRow, record)
+            row.payload = new_row.payload
+            row.updated_at = new_row.updated_at
+            await sess.commit()
+
+    async def list_agents_raw(self, user_id: str) -> list[AgentRecord]:
+        """All ``source='user'`` agents including soft-deleted ones."""
+        from sqlalchemy import select
+
+        async with self._session() as sess:
+            rows = (
+                (
+                    await sess.execute(
+                        select(AgentRow).where(
+                            AgentRow.user_id == user_id,
+                            AgentRow.source == "user",
+                        ),
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        return [_to_record(r, AgentRecord) for r in rows]
+
+    async def list_sessions_raw(
+        self,
+        user_id: str,
+        agent_id: str,
+    ) -> list[SessionRecord]:
+        """All sessions for (user, agent), including soft-deleted ones."""
+        from sqlalchemy import select
+
+        async with self._session() as sess:
+            rows = (
+                (
+                    await sess.execute(
+                        select(SessionRow)
+                        .where(
+                            SessionRow.user_id == user_id,
+                            SessionRow.agent_id == agent_id,
+                        )
+                        .order_by(SessionRow.created_at.desc()),
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        return [_to_record(r, SessionRecord) for r in rows]
 
     async def delete_session(
         self,

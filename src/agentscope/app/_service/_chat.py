@@ -14,6 +14,7 @@ that wants them subscribes through the
 import asyncio
 import inspect
 import json
+import time
 from dataclasses import dataclass
 from typing import Literal, TYPE_CHECKING
 
@@ -91,6 +92,10 @@ if TYPE_CHECKING:
 _CHECKPOINT_LOCK_TTL_SECS = (
     MessageBusKeys.SESSION_EVENT_CHECKPOINT_LOCK_TTL_SECS
 )
+# Mid-stream snapshots so a browser refresh can reload partial output from
+# storage + replay only the deltas after the checkpoint (not the whole turn).
+_STREAM_CHECKPOINT_MIN_INTERVAL_SECS = 0.75
+_STREAM_CHECKPOINT_EVERY_N_EVENTS = 40
 
 
 @dataclass(frozen=True)
@@ -435,6 +440,70 @@ class ChatService:
                 session_record.id,
                 e,
             )
+
+    async def _flush_stream_checkpoint(
+        self,
+        user_id: str,
+        session_id: str,
+        reply_msg: Msg,
+        checkpoint_cursor: str | None,
+        *,
+        force: bool = False,
+        events_since_flush: int = 0,
+        last_flush_at: float = 0.0,
+    ) -> tuple[int, float]:
+        """Persist the in-flight reply + event cursor (throttled).
+
+        Without mid-stream snapshots, a page refresh only sees messages
+        already written at the *end* of the previous turn. The live
+        assistant bubble is rebuilt from the Redis replay log; if that
+        log is trimmed or only partially read, the output disappears.
+
+        Advancing the checkpoint together with the message snapshot means
+        replay after refresh continues from the last flushed event and
+        does not re-append deltas already stored in ``reply_msg``.
+
+        Returns:
+            Updated ``(events_since_flush, last_flush_at)``.
+        """
+        if reply_msg is None or not checkpoint_cursor:
+            return events_since_flush, last_flush_at
+
+        now = time.monotonic()
+        due = force or events_since_flush >= _STREAM_CHECKPOINT_EVERY_N_EVENTS
+        if not due and last_flush_at > 0:
+            due = (now - last_flush_at) >= _STREAM_CHECKPOINT_MIN_INTERVAL_SECS
+        elif not due and last_flush_at == 0:
+            due = True  # first snapshot right after REPLY_START
+
+        if not due:
+            return events_since_flush, last_flush_at
+
+        try:
+            async with self._message_bus.acquire_lock(
+                MessageBusKeys.session_event_checkpoint_lock(session_id),
+                ttl_secs=_CHECKPOINT_LOCK_TTL_SECS,
+            ):
+                await self._storage.upsert_message(
+                    user_id,
+                    session_id,
+                    reply_msg,
+                )
+                await self._message_bus.registry_set(
+                    MessageBusKeys.session_event_checkpoint(session_id),
+                    MessageBusKeys.SESSION_EVENT_CURSOR_FIELD,
+                    checkpoint_cursor,
+                )
+        except Exception:  # pylint: disable=broad-except
+            # Streaming must continue even if a snapshot fails; final
+            # persist still runs in the run's finally block.
+            logger.exception(
+                "Mid-stream checkpoint failed for session %r",
+                session_id,
+            )
+            return events_since_flush, last_flush_at
+
+        return 0, now
 
     async def _close_failed_reply(
         self,
@@ -1132,6 +1201,16 @@ class ChatService:
                 # 5. Assemble the Agent.
                 # -------------------------------------------------------------
                 attachment = f"You're within a session (id={session_id})."
+                attachment += (
+                    " To give the user a downloadable file in this web chat, "
+                    "call the PresentFile tool with the absolute file_path "
+                    "(after Write/Bash creates it if needed). The file appears "
+                    "as a chat attachment under your reply (same place as "
+                    "user uploads) — not inside the tool card. Do not say you "
+                    "lack a download tool — PresentFile is that tool. Read "
+                    "only loads content for you; it does not send a file to "
+                    "the user."
+                )
 
                 # Channel-bound sessions: tell the agent which chat it serves.
                 if channel is not None and channel_origin is not None:
@@ -1264,6 +1343,8 @@ class ChatService:
                                         msg,
                                     )
 
+                            events_since_flush = 0
+                            last_flush_at = 0.0
                             async for event in agent.reply_stream(
                                 inputs=input_msg,
                             ):
@@ -1292,6 +1373,24 @@ class ChatService:
                                         agent_record,
                                         event,
                                     )
+                                    if reply_msg is not None:
+                                        events_since_flush += 1
+                                        force = isinstance(
+                                            event,
+                                            ReplyStartEvent,
+                                        )
+                                        (
+                                            events_since_flush,
+                                            last_flush_at,
+                                        ) = await self._flush_stream_checkpoint(
+                                            user_id,
+                                            session_id,
+                                            reply_msg,
+                                            checkpoint_cursor,
+                                            force=force,
+                                            events_since_flush=events_since_flush,
+                                            last_flush_at=last_flush_at,
+                                        )
                                 except asyncio.CancelledError:
                                     # Interrupt landed here, not at
                                     # ``__anext__``. Re-arm it so it is
@@ -1364,6 +1463,8 @@ class ChatService:
                                 continuation_start.model_dump(mode="json"),
                             )
 
+                            events_since_flush = 0
+                            last_flush_at = 0.0
                             async for event in agent.reply_stream(
                                 inputs=input_msg,
                             ):
@@ -1386,6 +1487,20 @@ class ChatService:
                                         agent_record,
                                         event,
                                     )
+                                    if reply_msg is not None:
+                                        events_since_flush += 1
+                                        (
+                                            events_since_flush,
+                                            last_flush_at,
+                                        ) = await self._flush_stream_checkpoint(
+                                            user_id,
+                                            session_id,
+                                            reply_msg,
+                                            checkpoint_cursor,
+                                            force=False,
+                                            events_since_flush=events_since_flush,
+                                            last_flush_at=last_flush_at,
+                                        )
                                 except asyncio.CancelledError:
                                     # See Case A: redirect an interrupt
                                     # landing here back into the agent

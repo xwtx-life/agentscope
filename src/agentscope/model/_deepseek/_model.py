@@ -37,7 +37,7 @@ class DeepSeekChatModel(ChatModelBase):
         )
 
         thinking_enable: bool = Field(
-            default=False,
+            default=True,
             title="Thinking",
             description=(
                 "Whether to enable thinking mode. When enabled, the model "
@@ -300,11 +300,15 @@ class DeepSeekChatModel(ChatModelBase):
                 choice = chunk.choices[0]
                 delta = choice.delta
 
-                # Thinking block
-                if getattr(delta, "reasoning_content", None):
+                # Thinking (field may live on the delta or in model_extra)
+                delta_thinking = getattr(delta, "reasoning_content", None)
+                if not isinstance(delta_thinking, str):
+                    extra = getattr(delta, "model_extra", None) or {}
+                    delta_thinking = extra.get("reasoning_content")
+                if isinstance(delta_thinking, str) and delta_thinking:
                     delta_res.append_thinking(
                         block_id=thinking_id,
-                        thinking=delta.reasoning_content,
+                        thinking=delta_thinking,
                     )
 
                 # Text

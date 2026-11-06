@@ -24,7 +24,9 @@ function MessageScroller({
 		<MessageScrollerPrimitive.Root
 			data-slot="message-scroller"
 			className={cn(
-				'group/message-scroller relative flex size-full min-h-0 flex-col overflow-hidden',
+				// flex-1 + h-0 (not size-full/h-full): share the column with
+				// TextInput; h-full would force 100% + input > parent and clip.
+				'group/message-scroller relative flex h-0 min-h-0 w-full flex-1 flex-col overflow-hidden',
 				className,
 			)}
 			{...props}
@@ -43,7 +45,7 @@ function MessageScrollerViewport({
 				// `no-scrollbar`: the stock thin scrollbar is hidden while
 				// autoscrolling and shown otherwise, so a streaming reply
 				// blinks it on and off down the right edge.
-				'size-full min-h-0 min-w-0 scroll-fade-b no-scrollbar overflow-y-auto overscroll-contain contain-content',
+				'h-0 min-h-0 min-w-0 w-full flex-1 scroll-fade-b no-scrollbar overflow-y-auto overscroll-contain contain-content',
 				className,
 			)}
 			{...props}

@@ -149,6 +149,23 @@ class ResourceAccessPolicyBase(ABC):
             for ref in refs
         )
 
+    async def resolve_user_label(self, user_id: str) -> str | None:
+        """Optional human-readable label for ``user_id`` (display name / email).
+
+        Used when projecting agent lists so the UI can show who created a
+        shared agent. The default returns ``None``; auth-aware policies may
+        override this to resolve against their user directory.
+
+        Args:
+            user_id (`str`):
+                The account id to label.
+
+        Returns:
+            `str | None`:
+                A short display label, or ``None`` when unknown.
+        """
+        return None
+
 
 class DenyAllResourceAccessPolicy(ResourceAccessPolicyBase):
     """Default policy that denies all cross-owner resource access."""

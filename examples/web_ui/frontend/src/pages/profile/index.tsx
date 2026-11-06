@@ -14,14 +14,20 @@ import {
 import { useTranslation } from '@/i18n/useI18n.ts';
 import { avatarTint } from '@/utils/common';
 
-function initials(label: string): string {
+function userInitial(label: string): string {
 	const trimmed = label.trim();
 	if (!trimmed) return '?';
-	return trimmed.slice(0, 2).toUpperCase();
+	const ch = trimmed[0]!;
+	return /[a-z]/i.test(ch) ? ch.toUpperCase() : ch;
 }
 
 function userLabel(user: AuthUser): string {
-	return user.email || user.username;
+	return (
+		(user.display_name || '').trim() ||
+		user.email ||
+		user.username ||
+		''
+	);
 }
 
 export function ProfilePage() {
@@ -80,23 +86,23 @@ export function ProfilePage() {
 				<CardHeader className="flex flex-row items-center gap-4 space-y-0">
 					<Avatar className="size-14">
 						<AvatarFallback
-							className="text-base font-medium"
+							className="text-base font-semibold"
 							style={avatarTint(userLabel(user))}
 						>
-							{initials(userLabel(user))}
+							{userInitial(userLabel(user))}
 						</AvatarFallback>
 					</Avatar>
 					<div className="min-w-0">
-						<CardTitle className="truncate">
-							{user.display_name || userLabel(user)}
-						</CardTitle>
+						<CardTitle className="truncate">{userLabel(user)}</CardTitle>
 						<CardDescription>{roleLabel}</CardDescription>
 					</div>
 				</CardHeader>
 				<CardContent className="space-y-3 text-sm">
 					<div className="flex justify-between gap-4 border-b border-border py-2">
 						<span className="text-muted-foreground">{t('auth.email')}</span>
-						<span className="truncate font-medium">{userLabel(user)}</span>
+						<span className="truncate font-medium">
+							{user.email || user.username}
+						</span>
 					</div>
 					<div className="flex justify-between gap-4 border-b border-border py-2">
 						<span className="text-muted-foreground">{t('admin.role')}</span>

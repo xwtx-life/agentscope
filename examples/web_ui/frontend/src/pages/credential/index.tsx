@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { Eye, EyeOff, Plus, Trash2, Pen } from 'lucide-react';
+import { Eye, EyeOff, Pencil, Plus, Trash2, Pen } from 'lucide-react';
 import { useState, useEffect, useCallback } from 'react';
 import { toast } from 'sonner';
 
@@ -32,9 +32,10 @@ import {
 	DialogTitle,
 } from '@/components/ui/dialog';
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
-import { Field, FieldLabel } from '@/components/ui/field';
+import { Field, FieldDescription, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
+import { Textarea } from '@/components/ui/textarea';
 import {
 	Sidebar,
 	SidebarContent,
@@ -162,7 +163,9 @@ interface ModelTableProps {
 	models: ModelRow[];
 	/** Drives which numeric columns sit between MODEL and ACCEPTS. */
 	variant: ModelTab;
-	/** Remove a user-defined custom model (LLM tab only). */
+	/** Open the edit dialog for a custom model (LLM / embedding). */
+	onEditCustom?: (model: CustomModelCard) => void;
+	/** Remove a user-defined custom model (LLM / embedding). */
 	onDeleteCustom?: (modelName: string) => void;
 	/** Whether the viewer may manage custom models. */
 	canManageCustom?: boolean;
@@ -176,11 +179,18 @@ interface ModelTableProps {
  * @param variant - Which column set applies.
  * @returns The bordered table plus its legend.
  */
-function ModelTable({ models, variant, onDeleteCustom, canManageCustom }: ModelTableProps) {
+function ModelTable({
+	models,
+	variant,
+	onEditCustom,
+	onDeleteCustom,
+	canManageCustom,
+}: ModelTableProps) {
 	const { t } = useTranslation();
 	const isChat = variant === 'llm';
 	const isEmbedding = variant === 'embedding';
-	const showActions = isChat && !!onDeleteCustom;
+	const showActions =
+		(isChat || isEmbedding) && (!!onDeleteCustom || !!onEditCustom);
 
 	return (
 		<div>
@@ -255,17 +265,34 @@ function ModelTable({ models, variant, onDeleteCustom, canManageCustom }: ModelT
 										{modalities(model.output_types).join(' · ') || '—'}
 									</DataCell>
 									{showActions && (
-										<TableCell className="px-2 py-1.5 w-10">
+										<TableCell className="px-2 py-1.5 w-20">
 											{custom && canManageCustom && (
-												<Button
-													size="icon-xs"
-													variant="ghost"
-													className="text-text-tertiary hover:text-destructive"
-													onClick={() => onDeleteCustom?.(model.name)}
-													title={t('common.delete')}
-												>
-													<Trash2 className="size-3.5" />
-												</Button>
+												<div className="flex items-center gap-0.5">
+													{onEditCustom && (
+														<Button
+															size="icon-xs"
+															variant="ghost"
+															className="text-text-tertiary"
+															onClick={() =>
+																onEditCustom(model as CustomModelCard)
+															}
+															title={t('common.edit')}
+														>
+															<Pencil className="size-3.5" />
+														</Button>
+													)}
+													{onDeleteCustom && (
+														<Button
+															size="icon-xs"
+															variant="ghost"
+															className="text-text-tertiary hover:text-destructive"
+															onClick={() => onDeleteCustom(model.name)}
+															title={t('common.delete')}
+														>
+															<Trash2 className="size-3.5" />
+														</Button>
+													)}
+												</div>
 											)}
 										</TableCell>
 									)}
@@ -300,8 +327,14 @@ function DetailPanel({ credential, schema, onEdit, onDelete }: DetailPanelProps)
 	const [modelsLoading, setModelsLoading] = useState(false);
 	const [tab, setTab] = useState<ModelTab>('llm');
 	const [addOpen, setAddOpen] = useState(false);
+	/** When set, the dialog updates this model id instead of creating. */
+	const [editingName, setEditingName] = useState<string | null>(null);
 	const [modelId, setModelId] = useState('');
 	const [modelLabel, setModelLabel] = useState('');
+	const [contextSize, setContextSize] = useState('128000');
+	const [outputSize, setOutputSize] = useState('8192');
+	const [parametersJson, setParametersJson] = useState('');
+	const [extraBodyJson, setExtraBodyJson] = useState('');
 	const [saving, setSaving] = useState(false);
 
 	const type = credential.data.type as string | undefined;
@@ -360,22 +393,82 @@ function DetailPanel({ credential, schema, onEdit, onDelete }: DetailPanelProps)
 		await queryClient.invalidateQueries({ queryKey: AVAILABLE_MODELS_KEY });
 	};
 
-	const handleAddCustom = async (e: React.FormEvent) => {
+	const resetAddForm = () => {
+		setEditingName(null);
+		setModelId('');
+		setModelLabel('');
+		setContextSize('128000');
+		setOutputSize('8192');
+		setParametersJson('');
+		setExtraBodyJson('');
+	};
+
+	const openCreateCustom = () => {
+		resetAddForm();
+		setAddOpen(true);
+	};
+
+	const openEditCustom = (model: CustomModelCard) => {
+		setEditingName(model.name);
+		setModelId(model.name);
+		setModelLabel(model.label || model.name);
+		setContextSize(String(model.context_size || 128000));
+		setOutputSize(String(model.output_size || 8192));
+		const params = model.parameters ?? {};
+		setParametersJson(
+			Object.keys(params).length > 0 ? JSON.stringify(params, null, 2) : '',
+		);
+		const extra = model.extra_body ?? null;
+		setExtraBodyJson(
+			extra && Object.keys(extra).length > 0 ? JSON.stringify(extra, null, 2) : '',
+		);
+		setAddOpen(true);
+	};
+
+	const parseJsonObject = (raw: string, label: string): Record<string, unknown> | undefined => {
+		if (!raw.trim()) return undefined;
+		const parsed: unknown = JSON.parse(raw);
+		if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+			throw new Error(t('credential.customModelJsonObject', { label }));
+		}
+		return parsed as Record<string, unknown>;
+	};
+
+	const handleSaveCustom = async (e: React.FormEvent) => {
 		e.preventDefault();
 		const name = modelId.trim();
 		if (!name) return;
 		setSaving(true);
 		try {
-			await customModelsApi.add(credential.id, {
+			const ctx = Number(contextSize);
+			const out = Number(outputSize);
+			if (!Number.isInteger(ctx) || ctx <= 0) {
+				throw new Error(t('credential.customModelPositiveInt', { label: t('credential.customModelContextSize') }));
+			}
+			if (!Number.isInteger(out) || out <= 0) {
+				throw new Error(t('credential.customModelPositiveInt', { label: t('credential.customModelOutputSize') }));
+			}
+			const parameters = parseJsonObject(parametersJson, t('credential.customModelParameters')) ?? {};
+			const extraBody = parseJsonObject(extraBodyJson, t('credential.customModelExtraBody')) ?? null;
+			const body = {
 				name,
 				label: modelLabel.trim() || name,
-			});
+				context_size: ctx,
+				output_size: out,
+				parameters,
+				extra_body: extraBody,
+			};
+			if (editingName) {
+				await customModelsApi.update(credential.id, editingName, body);
+				toast.success(t('credential.customUpdated'));
+			} else {
+				await customModelsApi.add(credential.id, body);
+				toast.success(t('credential.customAdded'));
+			}
 			setAddOpen(false);
-			setModelId('');
-			setModelLabel('');
+			resetAddForm();
 			await reloadModels();
 			await invalidatePickers();
-			toast.success(t('credential.customAdded'));
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : t('common.error'));
 		} finally {
@@ -502,7 +595,7 @@ function DetailPanel({ credential, schema, onEdit, onDelete }: DetailPanelProps)
 								<Button
 									size="sm"
 									variant="outline"
-									onClick={() => setAddOpen(true)}
+									onClick={openCreateCustom}
 								>
 									<Plus className="size-3.5" />
 									{t('credential.addCustomModel')}
@@ -566,6 +659,7 @@ function DetailPanel({ credential, schema, onEdit, onDelete }: DetailPanelProps)
 									models={models}
 									variant="llm"
 									canManageCustom={credential.editable}
+									onEditCustom={openEditCustom}
 									onDeleteCustom={handleDeleteCustom}
 								/>
 							</TabsContent>
@@ -580,16 +674,26 @@ function DetailPanel({ credential, schema, onEdit, onDelete }: DetailPanelProps)
 				</Tabs>
 			</div>
 
-			<Dialog open={addOpen} onOpenChange={setAddOpen}>
-				<DialogContent>
-					<form onSubmit={handleAddCustom}>
+			<Dialog
+				open={addOpen}
+				onOpenChange={(open) => {
+					setAddOpen(open);
+					if (!open) resetAddForm();
+				}}
+			>
+				<DialogContent className="!w-[520px] !max-w-[520px]">
+					<form onSubmit={(e) => void handleSaveCustom(e)}>
 						<DialogHeader>
-							<DialogTitle>{t('credential.addCustomModelTitle')}</DialogTitle>
+							<DialogTitle>
+								{editingName
+									? t('credential.editCustomModelTitle')
+									: t('credential.addCustomModelTitle')}
+							</DialogTitle>
 							<DialogDescription>
 								{t('credential.addCustomModelDescription')}
 							</DialogDescription>
 						</DialogHeader>
-						<div className="flex flex-col gap-3 py-2">
+						<div className="flex max-h-[70vh] flex-col gap-3 overflow-y-auto py-2">
 							<Field>
 								<FieldLabel htmlFor="custom-model-id">
 									{t('credential.customModelId')}
@@ -613,6 +717,64 @@ function DetailPanel({ credential, schema, onEdit, onDelete }: DetailPanelProps)
 									onChange={(e) => setModelLabel(e.target.value)}
 									placeholder={t('credential.customModelLabelPlaceholder')}
 								/>
+							</Field>
+							<div className="grid grid-cols-2 gap-3">
+								<Field>
+									<FieldLabel htmlFor="custom-model-context">
+										{t('credential.customModelContextSize')}
+									</FieldLabel>
+									<Input
+										id="custom-model-context"
+										type="number"
+										min={1}
+										value={contextSize}
+										onChange={(e) => setContextSize(e.target.value)}
+									/>
+								</Field>
+								<Field>
+									<FieldLabel htmlFor="custom-model-output">
+										{t('credential.customModelOutputSize')}
+									</FieldLabel>
+									<Input
+										id="custom-model-output"
+										type="number"
+										min={1}
+										value={outputSize}
+										onChange={(e) => setOutputSize(e.target.value)}
+									/>
+								</Field>
+							</div>
+							<Field>
+								<FieldLabel htmlFor="custom-model-parameters">
+									{t('credential.customModelParameters')}
+								</FieldLabel>
+								<Textarea
+									id="custom-model-parameters"
+									value={parametersJson}
+									onChange={(e) => setParametersJson(e.target.value)}
+									placeholder='{"temperature": 0.7}'
+									rows={3}
+									className="font-mono text-xs"
+								/>
+								<FieldDescription>
+									{t('credential.customModelParametersHint')}
+								</FieldDescription>
+							</Field>
+							<Field>
+								<FieldLabel htmlFor="custom-model-extra-body">
+									{t('credential.customModelExtraBody')}
+								</FieldLabel>
+								<Textarea
+									id="custom-model-extra-body"
+									value={extraBodyJson}
+									onChange={(e) => setExtraBodyJson(e.target.value)}
+									placeholder='{"enable_thinking": false}'
+									rows={3}
+									className="font-mono text-xs"
+								/>
+								<FieldDescription>
+									{t('credential.customModelExtraBodyHint')}
+								</FieldDescription>
 							</Field>
 						</div>
 						<DialogFooter>

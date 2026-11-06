@@ -140,7 +140,16 @@ class LocalWorkspace(WorkspaceBase):
 
     async def list_tools(self) -> list[ToolBase]:
         """Return builtin tools, using PowerShell as the shell on Windows."""
-        from ..tool import Bash, Edit, Glob, Grep, PowerShell, Read, Write
+        from ..tool import (
+            Bash,
+            Edit,
+            Glob,
+            Grep,
+            PowerShell,
+            PresentFile,
+            Read,
+            Write,
+        )
 
         backend = self.get_backend()
         glob_kwargs: dict = {"backend": backend}
@@ -157,6 +166,7 @@ class LocalWorkspace(WorkspaceBase):
             Edit(backend=backend),
             Glob(**glob_kwargs),
             Grep(backend=backend),
+            PresentFile(backend=backend),
             Read(backend=backend),
             Write(backend=backend),
         ]

@@ -277,7 +277,7 @@ export function ChannelDetailPanel({
 			<div className="px-5 pt-2 pb-5">
 				<Button
 					variant="ghost"
-					className="w-full text-destructive hover:bg-destructive/10 hover:text-destructive"
+					className="w-full text-red-600 hover:bg-red-50 hover:text-red-700"
 					onClick={onDelete}
 				>
 					<Trash2 className="size-3.5" />

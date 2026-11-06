@@ -203,15 +203,17 @@ export function SkillReviewPanel() {
 									</ItemTitle>
 									<ItemDescription className="flex flex-wrap items-center gap-x-2">
 										<span>
-											{t('skill.review.submitter')}：{submission.submitted_by}
+											{t('skill.review.submitter')}：
+											{submission.submitted_by_name || submission.submitted_by}
 										</span>
 										<span>
 											{submission.version || t('skill.submission.versionPending')}
 										</span>
 										<span>{new Date(submission.created_at).toLocaleString()}</span>
-										{submission.approved_by && (
+										{(submission.approved_by_name || submission.approved_by) && (
 											<span>
-												{t('skill.review.reviewer')}：{submission.approved_by}
+												{t('skill.review.reviewer')}：
+												{submission.approved_by_name || submission.approved_by}
 											</span>
 										)}
 										{submission.reviewed_at && (
@@ -222,19 +224,20 @@ export function SkillReviewPanel() {
 										)}
 									</ItemDescription>
 
-									{/* Scan verdict: failed findings are the one thing an
-									    approver must read before acting. */}
+									{/* Scan / publish failures: compact, readable — not a solid red wall. */}
 									{submission.scan_status === 'failed' && (
-										<div className="mt-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2">
-											<div className="flex items-center gap-1.5 text-xs font-medium text-destructive">
-												<TriangleAlert className="size-3.5" />
+										<div className="mt-2 max-h-28 overflow-y-auto rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2">
+											<div className="flex items-center gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-400">
+												<TriangleAlert className="size-3.5 shrink-0" />
 												{t('skill.review.scanFailed')}
 											</div>
-											<ul className="mt-1 list-inside list-disc text-xs text-muted-foreground">
-												{submission.scan_findings.map((finding) => (
-													<li key={finding}>{finding}</li>
-												))}
-											</ul>
+											{submission.scan_findings.length > 0 ? (
+												<ul className="mt-1 list-inside list-disc break-all text-xs text-muted-foreground">
+													{submission.scan_findings.map((finding) => (
+														<li key={finding}>{finding}</li>
+													))}
+												</ul>
+											) : null}
 										</div>
 									)}
 									{submission.scan_status === 'passed' && (
@@ -243,12 +246,16 @@ export function SkillReviewPanel() {
 										</p>
 									)}
 
-									{/* A failed publish keeps the record actionable with
-									    its error visible, so retrying is informed. */}
 									{submission.status === 'publish_failed' && submission.last_error && (
-										<p className="mt-1 text-xs text-destructive">
-											{t('skill.review.lastErrorLabel')}：{submission.last_error}
-										</p>
+										<div className="mt-2 max-h-28 overflow-y-auto rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2">
+											<div className="flex items-center gap-1.5 text-xs font-medium text-amber-700 dark:text-amber-400">
+												<TriangleAlert className="size-3.5 shrink-0" />
+												{t('skill.review.publishFailedHint')}
+											</div>
+											<p className="mt-1 break-all text-xs text-muted-foreground">
+												{submission.last_error}
+											</p>
+										</div>
 									)}
 									{submission.rejection_reason && (
 										<p className="mt-1 text-xs text-muted-foreground">

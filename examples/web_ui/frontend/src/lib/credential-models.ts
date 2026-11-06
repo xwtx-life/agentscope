@@ -1,16 +1,12 @@
 import type { CredentialView } from '@/api';
 
 /**
- * OpenAI credentials pointed at a non-OpenAI base URL (SiliconFlow, NewAPI,
- * …) should not show the built-in GPT catalogue — those ids are wrong for
- * the gateway. The UI starts empty; the user adds real model ids manually.
+ * Never expose provider built-in catalogues in the UI.
+ * Users add real model ids (and parameters) manually / via custom models.
+ *
+ * Previously only third-party OpenAI / DeepSeek gateways were manual-only;
+ * every credential channel is now manual-only.
  */
-export function credentialUsesManualModels(credential: CredentialView): boolean {
-	const type = credential.data.type as string | undefined;
-	if (type !== 'openai_credential') return false;
-	const baseUrl = String(credential.data.base_url ?? '')
-		.trim()
-		.toLowerCase();
-	if (!baseUrl) return false;
-	return !baseUrl.includes('api.openai.com');
+export function credentialUsesManualModels(_credential: CredentialView): boolean {
+	return true;
 }

@@ -901,14 +901,27 @@ async def stream_session_events(
                 ready.wait(),
                 timeout=_SUBSCRIBE_TIMEOUT_SECS,
             )
+            # Page through the replay log until caught up. A single
+            # ``log_read`` used to stop at ``SESSION_REPLAY_MAX_LEN``, so
+            # a long thinking turn could leave later deltas unreplayed
+            # after refresh (live subscribe only sees *new* events).
             seen_entry_ids: set[str] = set()
-            for entry_id, event in await message_bus.log_read(
-                events_key,
-                since=after,
-                max_count=MessageBusKeys.SESSION_REPLAY_MAX_LEN,
-            ):
-                seen_entry_ids.add(str(entry_id))
-                yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+            replay_since = after
+            page_size = min(1_000, MessageBusKeys.SESSION_REPLAY_MAX_LEN)
+            while True:
+                batch = await message_bus.log_read(
+                    events_key,
+                    since=replay_since,
+                    max_count=page_size,
+                )
+                if not batch:
+                    break
+                for entry_id, event in batch:
+                    seen_entry_ids.add(str(entry_id))
+                    yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+                replay_since = batch[-1][0]
+                if len(batch) < page_size:
+                    break
 
             # Inject pending subagent HITL cards projected onto this
             # session as a team leader. These live in a durable registry,

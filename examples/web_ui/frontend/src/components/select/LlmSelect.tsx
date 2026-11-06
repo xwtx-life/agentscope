@@ -1,6 +1,6 @@
 import { ChevronDown, PlusCircle, Ban } from 'lucide-react';
 
-import type { ChatModelConfig } from '@/api';
+import type { ChatModelConfig, ModelCard } from '@/api';
 import { Button } from '@/components/ui/button';
 import {
 	DropdownMenu,
@@ -59,8 +59,34 @@ export function LlmSelect({
 		.filter(([, usable]) => usable.length > 0);
 	const hasOptions = groupEntries.length > 0;
 
-	const handleSelect = (type: string, credentialId: string, model: string) => {
-		onChange?.({ type, credential_id: credentialId, model, parameters: {} });
+	const handleSelect = (
+		type: string,
+		credentialId: string,
+		card: ModelCard & {
+			parameters?: Record<string, unknown>;
+			extra_body?: Record<string, unknown> | null;
+		},
+	) => {
+		const defaults =
+			card.parameters && Object.keys(card.parameters).length > 0
+				? { ...card.parameters }
+				: {};
+		// Reasoning-capable cards (Qwen Flash / DeepSeek Flash, …): turn
+		// thinking on unless the card already pins an explicit value.
+		const supportsThinking = (card.output_types ?? []).includes(
+			'application/x-thinking',
+		);
+		if (supportsThinking && defaults.thinking_enable === undefined) {
+			defaults.thinking_enable = true;
+		}
+		onChange?.({
+			type,
+			credential_id: credentialId,
+			model: card.name,
+			parameters: defaults,
+			context_size: card.context_size ?? null,
+			extra_body: card.extra_body ?? null,
+		});
 	};
 
 	const displayLabel = value?.model
@@ -105,7 +131,7 @@ export function LlmSelect({
 													handleSelect(
 														type,
 														usable[0].credential.id,
-														m.name,
+														m,
 													)
 												}
 											>
@@ -126,7 +152,7 @@ export function LlmSelect({
 																	handleSelect(
 																		type,
 																		credential.id,
-																		m.name,
+																		m,
 																	)
 																}
 															>

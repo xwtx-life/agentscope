@@ -11,7 +11,7 @@ from pydantic import Field
 
 from ._formatter_base import FormatterBase
 from .._logging import logger
-from .._utils._common import _json_loads_with_repair
+from .._utils._common import _sanitize_tool_arguments_dict
 from ..message import (
     Msg,
     TextBlock,
@@ -209,12 +209,11 @@ class GeminiChatFormatter(_GeminiFormatterBase):
                             "function_call": {
                                 "id": block.id,
                                 "name": block.name,
-                                # Use the repair helper so a truncated input
-                                # (from interrupted streaming or context
-                                # compression) degrades to {} instead of
-                                # raising JSONDecodeError.
-                                "args": _json_loads_with_repair(
-                                    block.input or "{}",
+                                # Sanitize so truncated / irreparable
+                                # input degrades to {} instead of 400ing
+                                # the session on history replay.
+                                "args": _sanitize_tool_arguments_dict(
+                                    block.input,
                                 ),
                             },
                         },

@@ -1,5 +1,6 @@
 import {
 	FramedFileBody,
+	getResultDataBlocks,
 	getResultText,
 	toolArgClass,
 	toolLabelClass,
@@ -9,6 +10,8 @@ import {
 import { defaultRenderBody } from './DefaultRenderer';
 import { DiffPreview } from './DiffPreview';
 import type { ToolRenderer } from './types';
+import { DownloadableDataAttachment } from '@/components/chat/DownloadableAttachment';
+import { AttachmentGroup } from '@/components/ui/attachment.tsx';
 
 /**
  * Split a `cat -n` formatted Read result (`"    12\tcontent"`, produced by the
@@ -69,10 +72,30 @@ export const ReadRenderer: ToolRenderer = {
 		if (!pair.result || pair.result.state === 'running') return undefined;
 		// Errors / interruptions aren't file content, so drop the path frame.
 		if (pair.result.state !== 'success') return defaultRenderBody(pair, t);
+		const dataBlocks = getResultDataBlocks(pair.result);
+		const text = getResultText(pair.result);
+		const filePath = tryGetFilePath(pair.call.input);
 		return (
-			<FramedFileBody filePath={tryGetFilePath(pair.call.input)}>
-				<DiffPreview unifiedDiff={buildContextDiff(getResultText(pair.result))} />
-			</FramedFileBody>
+			<div className="flex flex-col gap-2">
+				{(text || filePath) && (
+					<FramedFileBody filePath={filePath}>
+						{text ? (
+							<DiffPreview unifiedDiff={buildContextDiff(text)} />
+						) : (
+							<div className="px-2 py-1 text-xs text-muted-foreground">
+								{t('messageBubble.downloadHint')}
+							</div>
+						)}
+					</FramedFileBody>
+				)}
+				{dataBlocks.length > 0 && (
+					<AttachmentGroup className="max-w-full px-0.5">
+						{dataBlocks.map((block) => (
+							<DownloadableDataAttachment key={block.id} block={block} />
+						))}
+					</AttachmentGroup>
+				)}
+			</div>
 		);
 	},
 };

@@ -123,6 +123,12 @@ class ChatModelConfig(BaseModel):
     parameters: dict
     """The model parameters."""
 
+    context_size: int | None = None
+    """Optional context window override (custom / NewAPI models)."""
+
+    extra_body: dict | None = None
+    """Optional extra request body for OpenAI-compatible gateways."""
+
 
 class TTSModelConfig(BaseModel):
     """The TTS model configuration class."""
@@ -343,6 +349,9 @@ class SessionRecord(_RecordBase):
 
     config: SessionConfig
     """Session configuration (workspace, name, model)."""
+
+    deleted_at: datetime | None = None
+    """Soft-delete timestamp. ``None`` means the session is active."""
 
     @model_validator(mode="before")
     @classmethod

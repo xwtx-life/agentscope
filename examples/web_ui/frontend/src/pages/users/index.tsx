@@ -71,6 +71,8 @@ export function UsersPage() {
 	const [password, setPassword] = useState('');
 	const [confirmPassword, setConfirmPassword] = useState('');
 	const [saving, setSaving] = useState(false);
+	const [page, setPage] = useState(1);
+	const PAGE_SIZE = 20;
 
 	const reload = useCallback(async () => {
 		setLoading(true);
@@ -106,6 +108,13 @@ export function UsersPage() {
 		});
 	}, [users, appliedFilter]);
 
+	const pageCount = Math.max(1, Math.ceil(filteredUsers.length / PAGE_SIZE));
+	const safePage = Math.min(page, pageCount);
+	const pagedUsers = useMemo(() => {
+		const start = (safePage - 1) * PAGE_SIZE;
+		return filteredUsers.slice(start, start + PAGE_SIZE);
+	}, [filteredUsers, safePage, PAGE_SIZE]);
+
 	if (!isAdmin) {
 		return <Navigate to="/" replace />;
 	}
@@ -113,11 +122,13 @@ export function UsersPage() {
 	const applySearch = (e: React.FormEvent) => {
 		e.preventDefault();
 		setAppliedFilter(filter);
+		setPage(1);
 	};
 
 	const resetSearch = () => {
 		setFilter(emptyFilter);
 		setAppliedFilter(emptyFilter);
+		setPage(1);
 	};
 
 	const createUser = async (e: React.FormEvent) => {
@@ -221,19 +232,19 @@ export function UsersPage() {
 	}
 
 	return (
-		<div className="flex h-full flex-col gap-6 overflow-auto p-6">
-			<div>
+		<div className="flex h-full min-h-0 flex-1 flex-col gap-4 overflow-hidden p-4 md:p-6">
+			<div className="shrink-0">
 				<h1 className="text-xl font-semibold">{t('users.title')}</h1>
 				<p className="text-sm text-muted-foreground">{t('users.description')}</p>
 			</div>
 
-			<Card>
-				<CardHeader>
+			<Card className="flex min-h-0 flex-1 flex-col overflow-hidden shadow-panel">
+				<CardHeader className="shrink-0">
 					<CardTitle>{t('users.listTitle')}</CardTitle>
 					<CardDescription>{t('users.listHint')}</CardDescription>
 				</CardHeader>
-				<CardContent className="space-y-4">
-					<form onSubmit={applySearch} className="space-y-3">
+				<CardContent className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
+					<form onSubmit={applySearch} className="shrink-0 space-y-3">
 						<div className="flex flex-wrap items-end gap-2">
 							<div className="min-w-[8rem] flex-1">
 								<FieldLabel htmlFor="user-search-email">{t('auth.email')}</FieldLabel>
@@ -306,7 +317,7 @@ export function UsersPage() {
 						</div>
 					</form>
 
-					<div>
+					<div className="shrink-0">
 						<Button
 							type="button"
 							onClick={() => {
@@ -319,101 +330,130 @@ export function UsersPage() {
 						</Button>
 					</div>
 
-					{filteredUsers.length === 0 ? (
-						<p className="text-sm text-muted-foreground">{t('common.noData')}</p>
-					) : (
-						<Table>
-							<TableHeader>
-								<TableRow>
-									<TableHead>{t('auth.email')}</TableHead>
-									<TableHead>{t('admin.role')}</TableHead>
-									<TableHead>{t('auth.organization')}</TableHead>
-									<TableHead className="w-16" />
-								</TableRow>
-							</TableHeader>
-							<TableBody>
-								{filteredUsers.map((u) => (
-									<TableRow key={u.id}>
-										<TableCell>{userLabel(u)}</TableCell>
-										<TableCell>
-											<Select
-												value={u.role}
-												onValueChange={(v) =>
-													void assignUser(u.id, {
-														role: v as 'admin' | 'user',
-													})
-												}
-											>
-												<SelectTrigger className="w-28">
-													<SelectValue />
-												</SelectTrigger>
-												<SelectContent>
-													<SelectItem value="user">
-														{t('admin.roleUser')}
-													</SelectItem>
-													<SelectItem value="admin">
-														{t('admin.roleAdmin')}
-													</SelectItem>
-												</SelectContent>
-											</Select>
-										</TableCell>
-										<TableCell>
-											<Select
-												value={u.department_id || '__none__'}
-												onValueChange={(v) =>
-													void assignUser(
-														u.id,
-														v === '__none__'
-															? { clear_department: true }
-															: { department_id: v },
-													)
-												}
-											>
-												<SelectTrigger className="w-40">
-													<SelectValue />
-												</SelectTrigger>
-												<SelectContent>
-													<SelectItem value="__none__">
-														{t('auth.noOrganization')}
-													</SelectItem>
-													{departments.map((d) => (
-														<SelectItem key={d.id} value={d.id}>
-															{d.name}
-														</SelectItem>
-													))}
-												</SelectContent>
-											</Select>
-										</TableCell>
-										<TableCell>
-											<div className="flex items-center gap-1">
-												<Button
-													variant="ghost"
-													size="icon"
-													title={t('users.changePassword')}
-													onClick={() => {
-														setPasswordTarget(u);
-														setPassword('');
-														setConfirmPassword('');
-													}}
-												>
-													<KeyRound className="size-3.5" />
-												</Button>
-												<Button
-													variant="ghost"
-													size="icon"
-													title={t('users.delete')}
-													disabled={isSelf(u)}
-													onClick={() => void removeUser(u)}
-												>
-													<Trash2 className="size-3.5" />
-												</Button>
-											</div>
-										</TableCell>
+					<div className="min-h-0 flex-1 overflow-auto rounded-md border">
+						{filteredUsers.length === 0 ? (
+							<p className="p-6 text-center text-sm text-muted-foreground">
+								{t('common.noData')}
+							</p>
+						) : (
+							<Table>
+								<TableHeader>
+									<TableRow>
+										<TableHead>{t('auth.email')}</TableHead>
+										<TableHead>{t('admin.role')}</TableHead>
+										<TableHead>{t('auth.organization')}</TableHead>
+										<TableHead className="w-16" />
 									</TableRow>
-								))}
-							</TableBody>
-						</Table>
-					)}
+								</TableHeader>
+								<TableBody>
+									{pagedUsers.map((u) => (
+										<TableRow key={u.id}>
+											<TableCell>{userLabel(u)}</TableCell>
+											<TableCell>
+												<Select
+													value={u.role}
+													onValueChange={(v) =>
+														void assignUser(u.id, {
+															role: v as 'admin' | 'user',
+														})
+													}
+												>
+													<SelectTrigger className="w-28">
+														<SelectValue />
+													</SelectTrigger>
+													<SelectContent>
+														<SelectItem value="user">
+															{t('admin.roleUser')}
+														</SelectItem>
+														<SelectItem value="admin">
+															{t('admin.roleAdmin')}
+														</SelectItem>
+													</SelectContent>
+												</Select>
+											</TableCell>
+											<TableCell>
+												<Select
+													value={u.department_id || '__none__'}
+													onValueChange={(v) =>
+														void assignUser(
+															u.id,
+															v === '__none__'
+																? { clear_department: true }
+																: { department_id: v },
+														)
+													}
+												>
+													<SelectTrigger className="w-40">
+														<SelectValue />
+													</SelectTrigger>
+													<SelectContent>
+														<SelectItem value="__none__">
+															{t('auth.noOrganization')}
+														</SelectItem>
+														{departments.map((d) => (
+															<SelectItem key={d.id} value={d.id}>
+																{d.name}
+															</SelectItem>
+														))}
+													</SelectContent>
+												</Select>
+											</TableCell>
+											<TableCell>
+												<div className="flex items-center gap-1">
+													<Button
+														variant="ghost"
+														size="icon"
+														title={t('users.changePassword')}
+														onClick={() => {
+															setPasswordTarget(u);
+															setPassword('');
+															setConfirmPassword('');
+														}}
+													>
+														<KeyRound className="size-3.5" />
+													</Button>
+													<Button
+														variant="ghost"
+														size="icon"
+														title={t('users.delete')}
+														disabled={isSelf(u)}
+														onClick={() => void removeUser(u)}
+													>
+														<Trash2 className="size-3.5" />
+													</Button>
+												</div>
+											</TableCell>
+										</TableRow>
+									))}
+								</TableBody>
+							</Table>
+						)}
+					</div>
+
+					<div className="flex shrink-0 items-center justify-between text-sm text-muted-foreground">
+						<span>
+							{t('common.totalCount', { count: filteredUsers.length })} ·{' '}
+							{t('common.pageInfo', { page: safePage, pageCount })}
+						</span>
+						<div className="flex gap-2">
+							<Button
+								variant="outline"
+								size="sm"
+								disabled={safePage <= 1}
+								onClick={() => setPage((p) => Math.max(1, p - 1))}
+							>
+								{t('common.prevPage')}
+							</Button>
+							<Button
+								variant="outline"
+								size="sm"
+								disabled={safePage >= pageCount}
+								onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
+							>
+								{t('common.nextPage')}
+							</Button>
+						</div>
+					</div>
 				</CardContent>
 			</Card>
 

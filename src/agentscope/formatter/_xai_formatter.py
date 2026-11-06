@@ -16,6 +16,7 @@ from pydantic import Field
 
 from ._formatter_base import FormatterBase
 from .._logging import logger
+from .._utils._common import _sanitize_tool_arguments_json_str
 from ..message import (
     Msg,
     TextBlock,
@@ -232,7 +233,11 @@ class XAIChatFormatter(FormatterBase):
                                     "TOOL_CALL_TYPE_CLIENT_SIDE_TOOL",
                                 )
                                 proto_tc.function.name = tc.name
-                                proto_tc.function.arguments = tc.input
+                                proto_tc.function.arguments = (
+                                    _sanitize_tool_arguments_json_str(
+                                        tc.input,
+                                    )
+                                )
                             xai_messages.append(msg_proto)
                             pending_tool_calls = []
                         elif pending_text:
@@ -300,7 +305,11 @@ class XAIChatFormatter(FormatterBase):
                                         )
                                     )
                                     proto_tc.function.name = tc.name
-                                    proto_tc.function.arguments = tc.input
+                                    proto_tc.function.arguments = (
+                                        _sanitize_tool_arguments_json_str(
+                                            tc.input,
+                                        )
+                                    )
                                 xai_messages.append(msg_proto)
                                 pending_tool_calls = []
                             elif pending_text:
@@ -338,7 +347,11 @@ class XAIChatFormatter(FormatterBase):
                             "TOOL_CALL_TYPE_CLIENT_SIDE_TOOL",
                         )
                         proto_tc.function.name = tc.name
-                        proto_tc.function.arguments = tc.input
+                        proto_tc.function.arguments = (
+                            _sanitize_tool_arguments_json_str(
+                                tc.input,
+                            )
+                        )
                     xai_messages.append(msg_proto)
                 elif pending_text:
                     # Regular assistant text message.

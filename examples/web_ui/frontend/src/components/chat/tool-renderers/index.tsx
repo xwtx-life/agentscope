@@ -12,6 +12,7 @@ import {
 import { EditRenderer } from './EditRenderer';
 import { GlobRenderer } from './GlobRenderer';
 import { GrepRenderer } from './GrepRenderer';
+import { PresentFileRenderer } from './PresentFileRenderer';
 import { ReadRenderer } from './ReadRenderer';
 import { TaskCreateRenderer } from './TaskCreateRenderer';
 import type { TFunction, ToolCallWithResult, ToolRenderer } from './types';
@@ -19,6 +20,7 @@ import { WriteRenderer } from './WriteRenderer';
 
 const renderers: Record<string, ToolRenderer> = {
 	Bash: BashRenderer,
+	PresentFile: PresentFileRenderer,
 	Read: ReadRenderer,
 	Write: WriteRenderer,
 	Edit: EditRenderer,

@@ -123,8 +123,15 @@ class MessageBusKeys:  # pylint: disable=too-many-public-methods
 
     _SESSION_EVENTS = "agentscope:session:events:{sid}"
 
-    SESSION_REPLAY_MAX_LEN = 1000
-    """Replay log length cap; older events are trimmed on append."""
+    SESSION_REPLAY_MAX_LEN = 50_000
+    """Replay log length cap; older events are trimmed on append.
+
+    Must stay large enough for a long thinking + tool turn: assistant
+    replies are only fully written to message storage at the end of the
+    run, so a refresh mid-stream rebuilds the bubble by replaying this
+    log. A too-small cap drops early deltas (including ``REPLY_START``)
+    and the UI comes back empty.
+    """
 
     _SESSION_EVENT_CHECKPOINT = "agentscope:session:event_checkpoint:{sid}"
     _SESSION_EVENT_CHECKPOINT_LOCK = (

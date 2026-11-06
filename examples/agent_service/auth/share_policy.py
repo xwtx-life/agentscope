@@ -38,6 +38,16 @@ class ShareAllAgentsPolicy(ResourceAccessPolicyBase):
     def __init__(self, auth_store: AuthStore) -> None:
         self._auth_store = auth_store
 
+    async def resolve_user_label(self, user_id: str) -> str | None:
+        """Map a user id to display_name / email for agent list labels."""
+        account = await self._auth_store.get_user(user_id)
+        if account is None:
+            return None
+        label = (account.display_name or "").strip()
+        if label:
+            return label
+        return (account.email or account.username or "").strip() or None
+
     async def list_accessible(
         self,
         viewer_id: str,

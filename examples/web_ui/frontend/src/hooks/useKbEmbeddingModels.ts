@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 
-import { knowledgeBaseApi } from '@/api';
-import type { DimensionPolicy, KbEmbeddingProvider } from '@/api';
+import { credentialApi, knowledgeBaseApi } from '@/api';
+import type { DimensionPolicy, EmbeddingModelCard, KbEmbeddingProvider } from '@/api';
+import {
+	asEmbeddingModelCard,
+	customModelsApi,
+	isCustomEmbedding,
+	type CustomModelCard,
+} from '@/api/customModels';
 
 /**
- * Fetches the list of embedding models a user can pick at KB-creation
- * time. Server-side already filtered by the manager's
- * :class:`DimensionPolicy`; the UI just renders.
- *
- * Refetches when ``refetchTrigger`` changes (e.g. after a credential
- * was created), mirroring the contract used by other selectors.
+ * Fetches embedding models for KB creation: server builtin catalogue
+ * (if any) plus user-defined custom embedding models on each credential.
  */
 export function useKbEmbeddingModels(refetchTrigger?: number) {
 	const [providers, setProviders] = useState<KbEmbeddingProvider[]>([]);
@@ -21,9 +23,43 @@ export function useKbEmbeddingModels(refetchTrigger?: number) {
 		setLoading(true);
 		setError(null);
 		try {
-			const res = await knowledgeBaseApi.listEmbeddingModels();
-			setProviders(res.providers);
+			const [res, { credentials }] = await Promise.all([
+				knowledgeBaseApi.listEmbeddingModels(),
+				credentialApi.list(),
+			]);
 			setPolicy(res.policy);
+
+			const byCred = new Map<string, KbEmbeddingProvider>();
+			for (const p of res.providers) {
+				byCred.set(p.credential.id, {
+					credential: p.credential,
+					models: [...p.models],
+				});
+			}
+
+			await Promise.all(
+				credentials.map(async (credential) => {
+					const customs = await customModelsApi
+						.list(credential.id)
+						.catch(() => [] as CustomModelCard[]);
+					const embeds = customs.filter(isCustomEmbedding).map(asEmbeddingModelCard);
+					if (embeds.length === 0) return;
+
+					const existing = byCred.get(credential.id);
+					if (existing) {
+						const names = new Set(existing.models.map((m) => m.name));
+						const merged: EmbeddingModelCard[] = [
+							...embeds.filter((m) => !names.has(m.name)),
+							...existing.models,
+						];
+						byCred.set(credential.id, { credential, models: merged });
+					} else {
+						byCred.set(credential.id, { credential, models: embeds });
+					}
+				}),
+			);
+
+			setProviders([...byCred.values()].filter((p) => p.models.length > 0));
 		} catch (e) {
 			setError(e as Error);
 		} finally {
@@ -32,7 +68,7 @@ export function useKbEmbeddingModels(refetchTrigger?: number) {
 	}, []);
 
 	useEffect(() => {
-		refetch();
+		void refetch();
 	}, [refetch, refetchTrigger]);
 
 	return { providers, policy, loading, error, refetch };

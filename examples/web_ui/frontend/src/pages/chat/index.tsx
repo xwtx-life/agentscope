@@ -16,7 +16,8 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 
 import { ChatViewport } from './ChatViewport';
-import type { SessionRecord, SessionSourceKind } from '@/api';
+import type { AgentUserInfo, SessionRecord, SessionSourceKind } from '@/api';
+import { managementApi } from '@/api';
 import { AgentDialog } from '@/components/dialog/AgentDialog';
 import { DeleteDialog } from '@/components/dialog/DeleteDialog';
 import { EditAgentDialog } from '@/components/dialog/EditAgentDialog';
@@ -113,6 +114,7 @@ const ChatPageInner = () => {
 	const { isMobile, setOpen, setOpenMobile } = useSidebar();
 	const [editOpen, setEditOpen] = useState(false);
 	const [deleteOpen, setDeleteOpen] = useState(false);
+	const [deleteAgentUsers, setDeleteAgentUsers] = useState<AgentUserInfo[]>([]);
 	const [renameOpen, setRenameOpen] = useState(false);
 	const [renameSession, setRenameSession] = useState<SessionRecord | null>(null);
 	const [deleteSessionOpen, setDeleteSessionOpen] = useState(false);
@@ -233,7 +235,7 @@ const ChatPageInner = () => {
 	const earlierSessions = sessions.filter((sess) => !isToday(new Date(sess.session.created_at)));
 
 	return (
-		<div className="flex h-full w-full p-2 gap-2">
+		<div className="flex h-full min-h-0 w-full overflow-hidden p-2 gap-2">
 			{/*
 			 * Desktop stays `collapsible="none"` so the session list sits in
 			 * normal flow beside the app rail (AppSidebar). Mobile switches to
@@ -267,33 +269,50 @@ const ChatPageInner = () => {
 								variant="ghost"
 								size="default"
 							/>
-							<DropdownMenu>
-								<DropdownMenuTrigger asChild>
-									<Button
-										className="shrink-0 text-muted-foreground"
-										variant="ghost"
-										size="icon"
-										disabled={!urlAgentId || !selectedAgent?.editable}
-									>
-										<Ellipsis />
-									</Button>
-								</DropdownMenuTrigger>
-								{/* w-auto: the default pins the menu to the
-								    trigger's width, which is a 32px icon button. */}
-								<DropdownMenuContent className="w-auto">
-									<DropdownMenuItem onClick={() => setEditOpen(true)}>
-										<Settings2 />
-										{t('agent-menu.settings')}
-									</DropdownMenuItem>
-									<DropdownMenuItem
-										onClick={() => setDeleteOpen(true)}
-										variant="destructive"
-									>
-										<Trash2 />
-										{t('agent-menu.delete')}
-									</DropdownMenuItem>
-								</DropdownMenuContent>
-							</DropdownMenu>
+							{/* Settings / delete are owner-only. Shared agents
+							    stay usable via the picker; hide the menu so
+							    non-creators never see a delete action. */}
+							{urlAgentId && selectedAgent?.editable ? (
+								<DropdownMenu>
+									<DropdownMenuTrigger asChild>
+										<Button
+											className="shrink-0 text-muted-foreground"
+											variant="ghost"
+											size="icon"
+										>
+											<Ellipsis />
+										</Button>
+									</DropdownMenuTrigger>
+									{/* w-auto: the default pins the menu to the
+									    trigger's width, which is a 32px icon button. */}
+									<DropdownMenuContent className="w-auto">
+										<DropdownMenuItem onClick={() => setEditOpen(true)}>
+											<Settings2 />
+											{t('agent-menu.settings')}
+										</DropdownMenuItem>
+										<DropdownMenuItem
+											onClick={() => {
+												void (async () => {
+													if (!selectedAgent) return;
+													try {
+														const users = await managementApi.listAgentUsers(
+															selectedAgent.id,
+														);
+														setDeleteAgentUsers(users);
+													} catch {
+														setDeleteAgentUsers([]);
+													}
+													setDeleteOpen(true);
+												})();
+											}}
+											variant="destructive"
+										>
+											<Trash2 />
+											{t('agent-menu.delete')}
+										</DropdownMenuItem>
+									</DropdownMenuContent>
+								</DropdownMenu>
+							) : null}
 						</SidebarGroupContent>
 					</SidebarGroup>
 					<SidebarGroup className="mt-5 min-h-0 flex-1 px-2 py-0">
@@ -515,7 +534,7 @@ const ChatPageInner = () => {
 					</SidebarGroup>
 				</SidebarContent>
 			</Sidebar>
-			<div className="flex flex-1 min-w-0">
+			<div className="flex h-full min-h-0 min-w-0 flex-1 overflow-hidden">
 				<ChatViewport
 					agentId={effectiveAgentId}
 					sessionId={effectiveSessionId}
@@ -532,12 +551,38 @@ const ChatPageInner = () => {
 					/>
 					<DeleteDialog
 						open={deleteOpen}
-						onOpenChange={setDeleteOpen}
+						onOpenChange={(open) => {
+							setDeleteOpen(open);
+							if (!open) setDeleteAgentUsers([]);
+						}}
 						title={t('common.deleteTitle', {
 							entity: t('dialog-agent-delete.entity'),
 							name: selectedAgent.data.name,
 						})}
-						description={t('common.deleteDescription')}
+						description={
+							<div className="space-y-2 text-left">
+								<p>{t('management.softDeleteHint', { days: 7 })}</p>
+								{deleteAgentUsers.length > 0 && (
+									<div className="rounded-md border bg-muted/40 p-2 text-xs">
+										<p className="mb-1 font-medium">
+											{t('management.usersUsingAgent')}
+										</p>
+										<ul className="space-y-0.5 text-muted-foreground">
+											{deleteAgentUsers.map((u) => (
+												<li key={u.user_id}>
+													{u.display_name}
+													{u.is_owner ? ` (${t('management.owner')})` : ''}
+													{' · '}
+													{t('management.sessionCount', {
+														count: u.session_count,
+													})}
+												</li>
+											))}
+										</ul>
+									</div>
+								)}
+							</div>
+						}
 						confirmLabel={t('dialog-agent-delete.confirm')}
 						onConfirm={async () => {
 							await removeAgent(selectedAgent.id);
@@ -562,7 +607,7 @@ const ChatPageInner = () => {
 						return raw.length > 30 ? `${raw.slice(0, 30)}…` : raw;
 					})(),
 				})}
-				description={t('common.deleteDescription')}
+				description={t('management.softDeleteHint', { days: 7 })}
 				confirmLabel={t('dialog-session-delete.confirm')}
 				onConfirm={async () => {
 					if (sessionToDelete) {
@@ -584,7 +629,13 @@ const ChatPageInner = () => {
 
 export const ChatPage = () => (
 	<AudioProvider>
-		<SidebarProvider defaultOpen>
+		{/* Must clamp height: default sidebar-wrapper is min-h-svh and grows with
+		    messages, which clips chat under the app shell's overflow:hidden and
+		    leaves MessageScroller with nothing to scroll. */}
+		<SidebarProvider
+			defaultOpen
+			className="flex h-full min-h-0 w-full flex-1 overflow-hidden"
+		>
 			<ChatPageInner />
 		</SidebarProvider>
 	</AudioProvider>

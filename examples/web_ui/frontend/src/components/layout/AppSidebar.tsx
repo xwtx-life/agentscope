@@ -3,12 +3,15 @@ import {
 	BotMessageSquare,
 	Cable,
 	Calendars,
+	ClipboardList,
+	Folders,
 	KeyRound,
 	LibraryBig,
 	LogOut,
 	Shield,
 	Users,
 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 
 import { authApi } from '@/api';
@@ -29,19 +32,41 @@ import {
 import { useTranslation } from '@/i18n/useI18n';
 import { avatarTint } from '@/utils/common';
 
-function userInitials(username: string): string {
+/** Avatar letter: first character of the display name (uppercase if Latin). */
+function userInitial(username: string): string {
 	const trimmed = username.trim();
 	if (!trimmed) return '?';
-	return trimmed.slice(0, 2).toUpperCase();
+	const ch = trimmed[0]!;
+	return /[a-z]/i.test(ch) ? ch.toUpperCase() : ch;
 }
 
 export function AppSidebar() {
 	const navigate = useNavigate();
 	const location = useLocation();
 	const { t } = useTranslation();
+	const [username, setUsername] = useState(
+		() => localStorage.getItem('username') || '',
+	);
 	const role = localStorage.getItem('user_role');
-	const username = localStorage.getItem('username') || '';
 	const isAdmin = role === 'admin';
+
+	useEffect(() => {
+		let cancelled = false;
+		void (async () => {
+			try {
+				const me = await authApi.me();
+				if (cancelled) return;
+				const label =
+					(me.display_name || '').trim() || me.email || me.username || '';
+				setUsername(label);
+			} catch {
+				// Keep whatever is already in localStorage.
+			}
+		})();
+		return () => {
+			cancelled = true;
+		};
+	}, []);
 
 	const handleLogout = async () => {
 		await authApi.logout();
@@ -93,6 +118,13 @@ export function AppSidebar() {
 			active: location.pathname === '/knowledge',
 			onClick: () => navigate('/knowledge'),
 		},
+		{
+			key: 'management',
+			label: t('management.title'),
+			icon: <Folders />,
+			active: location.pathname === '/management',
+			onClick: () => navigate('/management'),
+		},
 		...(isAdmin
 			? [
 					{
@@ -108,6 +140,13 @@ export function AppSidebar() {
 						icon: <Shield />,
 						active: location.pathname === '/admin',
 						onClick: () => navigate('/admin'),
+					},
+					{
+						key: 'audit',
+						label: t('audit.title'),
+						icon: <ClipboardList />,
+						active: location.pathname === '/audit',
+						onClick: () => navigate('/audit'),
 					},
 				]
 			: []),
@@ -155,10 +194,10 @@ export function AppSidebar() {
 						>
 							<Avatar className="size-5">
 								<AvatarFallback
-									className="text-[10px] font-medium"
+									className="text-[10px] font-semibold leading-none"
 									style={avatarTint(username || 'user')}
 								>
-									{userInitials(username)}
+									{userInitial(username)}
 								</AvatarFallback>
 							</Avatar>
 							<span className="truncate">{username || t('profile.title')}</span>

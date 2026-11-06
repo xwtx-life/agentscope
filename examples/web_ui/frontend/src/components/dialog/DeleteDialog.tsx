@@ -48,7 +48,11 @@ export function DeleteDialog({
 			<DialogContent className="max-w-sm">
 				<DialogHeader>
 					<DialogTitle>{title}</DialogTitle>
-					{description && <DialogDescription>{description}</DialogDescription>}
+					{typeof description === 'string' ? (
+						<DialogDescription>{description}</DialogDescription>
+					) : description ? (
+						<div className="text-sm text-muted-foreground">{description}</div>
+					) : null}
 				</DialogHeader>
 				<DialogFooter>
 					<Button variant="ghost" onClick={() => onOpenChange(false)} disabled={deleting}>

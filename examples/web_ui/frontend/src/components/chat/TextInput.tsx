@@ -14,6 +14,7 @@ import React, {
 	useState,
 	useRef,
 	useMemo,
+	useCallback,
 	useLayoutEffect,
 	type KeyboardEvent,
 	useImperativeHandle,
@@ -57,18 +58,13 @@ interface TextInputProps {
 	disabled?: boolean;
 	className?: string;
 	/**
-	 * Controls which file types the file picker accepts.
-	 * Uses standard MIME types and file extensions, e.g.:
-	 *   - Images:    "image/*" or "image/jpeg", "image/png"
-	 *   - Audio:     "audio/*" or "audio/mpeg", "audio/wav"
-	 *   - Video:     "video/*"
-	 *   - Plain text:"text/plain"
-	 *   - PDF:       "application/pdf"
-	 *   - Word:      ".doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-	 *   - Excel:     ".xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+	 * Attachment availability only — the file picker always opens as
+	 * "all files" (no ``accept`` filter) so the OS dialog is not stuck on
+	 * a custom MIME list. Drag-and-drop onto the composer uses the same
+	 * rule.
 	 *
-	 * When undefined → no restriction (all files allowed).
-	 * When empty array [] → attachment button is disabled (model accepts no files).
+	 * When undefined → attachments enabled.
+	 * When empty array [] → attachment button / drop target disabled.
 	 */
 	allowedInputTypes?: string[];
 	/**
@@ -159,19 +155,15 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 		const [value, setValue] = useState('');
 		const [files, setFiles] = useState<ProcessedFile[]>([]);
 		const [isFocused, setIsFocused] = useState(false);
+		const [dragOver, setDragOver] = useState(false);
 		const textareaRef = useRef<HTMLTextAreaElement>(null);
 		const fileInputRef = useRef<HTMLInputElement>(null);
 		const measureRef = useRef<HTMLSpanElement>(null);
+		const dragDepthRef = useRef(0);
 		/** ``true`` — textarea takes the full width, buttons drop to their own row. */
 		const [isStacked, setIsStacked] = useState(false);
 
-		// Derive the accept attribute for the hidden file input
-		const acceptAttr =
-			allowedInputTypes && allowedInputTypes.length > 0
-				? allowedInputTypes.join(',')
-				: undefined;
-
-		// Attachment button is disabled when the model explicitly accepts no file types
+		// Attachment button / drop target off when the model explicitly accepts no files.
 		const attachDisabled =
 			disabled || (allowedInputTypes !== undefined && allowedInputTypes.length === 0);
 
@@ -331,47 +323,86 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 			};
 		})();
 
+		const enqueueFiles = useCallback(
+			(incoming: FileList | File[]) => {
+				if (attachDisabled) return;
+				const selected = Array.from(incoming);
+				if (selected.length === 0) return;
+
+				selected.forEach((file) => {
+					const placeholder: ProcessedFile = {
+						name: file.name,
+						status: 'processing',
+						block: null,
+					};
+
+					setFiles((prev) => [...prev, placeholder]);
+
+					fileProcessor(file)
+						.then((block) => {
+							setFiles(
+								(prev) =>
+									prev
+										.map((f) =>
+											f.name === file.name && f.status === 'processing'
+												? block
+													? { ...f, status: 'done', block }
+													: null
+												: f,
+										)
+										.filter(Boolean) as ProcessedFile[],
+							);
+						})
+						.catch(() => {
+							// Caller is responsible for error notification (e.g. toast).
+							setFiles((prev) =>
+								prev.filter(
+									(f) => !(f.name === file.name && f.status === 'processing'),
+								),
+							);
+						});
+				});
+			},
+			[attachDisabled, fileProcessor],
+		);
+
 		const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
 			if (!e.target.files) return;
-			const selected = Array.from(e.target.files);
-			// Reset input value so the same file can be re-selected
+			enqueueFiles(e.target.files);
+			// Reset so the same file can be re-selected
 			e.target.value = '';
+		};
 
-			selected.forEach((file) => {
-				// Insert a placeholder in processing state
-				const placeholder: ProcessedFile = {
-					name: file.name,
-					status: 'processing',
-					block: null,
-				};
+		const handleDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
+			e.preventDefault();
+			e.stopPropagation();
+			if (attachDisabled) return;
+			if (![...e.dataTransfer.types].includes('Files')) return;
+			dragDepthRef.current += 1;
+			setDragOver(true);
+		};
 
-				setFiles((prev) => [...prev, placeholder]);
+		const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+			e.preventDefault();
+			e.stopPropagation();
+			if (attachDisabled) return;
+			e.dataTransfer.dropEffect = 'copy';
+		};
 
-				fileProcessor(file)
-					.then((block) => {
-						setFiles(
-							(prev) =>
-								prev
-									.map((f) =>
-										f.name === file.name && f.status === 'processing'
-											? block
-												? { ...f, status: 'done', block }
-												: null
-											: f,
-									)
-									.filter(Boolean) as ProcessedFile[],
-						);
-					})
-					.catch(() => {
-						// Caller is responsible for error notification (e.g. toast).
-						// Just silently remove the entry here.
-						setFiles((prev) =>
-							prev.filter(
-								(f) => !(f.name === file.name && f.status === 'processing'),
-							),
-						);
-					});
-			});
+		const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+			e.preventDefault();
+			e.stopPropagation();
+			dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+			if (dragDepthRef.current === 0) setDragOver(false);
+		};
+
+		const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+			e.preventDefault();
+			e.stopPropagation();
+			dragDepthRef.current = 0;
+			setDragOver(false);
+			if (attachDisabled) return;
+			if (e.dataTransfer.files?.length) enqueueFiles(e.dataTransfer.files);
 		};
 
 		return (
@@ -379,9 +410,21 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 				{headerSlot}
 				<div
 					id="tour-chat-input"
-					className="flex w-full flex-col rounded-[28px] border bg-background px-2"
+					className={cn(
+						'relative flex w-full flex-col rounded-[28px] border bg-background px-2 transition-colors',
+						dragOver && 'border-primary bg-primary/5',
+					)}
 					data-tour="chat-input"
+					onDragEnter={handleDragEnter}
+					onDragOver={handleDragOver}
+					onDragLeave={handleDragLeave}
+					onDrop={handleDrop}
 				>
+					{dragOver && (
+						<div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[28px] bg-background/80 text-sm text-muted-foreground">
+							{t('textInput.dropHint')}
+						</div>
+					)}
 					{files.length > 0 && (
 						<AttachmentGroup className={'w-full max-w-full px-1 mt-1'}>
 							{files.map((file, index) => {
@@ -577,12 +620,12 @@ export const TextInput = forwardRef<TextInputRef, TextInputProps>(
 								<TooltipContent>{actionButton.tooltip}</TooltipContent>
 							</Tooltip>
 
-							{/* Hidden file input */}
+							{/* Hidden file input — no ``accept`` so the OS dialog
+							    defaults to "All files" instead of a custom filter. */}
 							<input
 								ref={fileInputRef}
 								type="file"
 								multiple
-								accept={acceptAttr}
 								onChange={handleFileSelect}
 								className="hidden"
 							/>

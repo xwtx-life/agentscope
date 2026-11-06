@@ -38,12 +38,19 @@ class AgentView(AgentRecord):
     """Agent record + viewer-relative ``editable``.
 
     Subclasses :class:`AgentRecord` so the stored agent data keeps its
-    declared response schema, with one extra top-level field.
+    declared response schema, with extra top-level fields for the viewer.
     """
 
     editable: bool = Field(
         description=(
             "Whether the current viewer may PATCH/DELETE this agent."
+        ),
+    )
+    owner_name: str | None = Field(
+        default=None,
+        description=(
+            "Display name / email of the agent owner when the access "
+            "policy can resolve it; ``None`` otherwise."
         ),
     )
 
@@ -314,6 +321,10 @@ class ResourceAccessService:
                 ),
             )
             seen.add(key)
+        if resource_kind is ResourceKind.AGENT:
+            views = await self._attach_owner_names(
+                cast(list[AgentView], views),
+            )
         return cast(ResourceViewList, views)
 
     # ------------------------------------------------------------------
@@ -382,7 +393,8 @@ class ResourceAccessService:
             # Owner-side reads bypass the ``team`` filter on purpose:
             # runtime paths legitimately load the owner's ``source ==
             # "team"`` agents, and we want a single call site.
-            return self._build_view(own, viewer_id, True)
+            view = self._build_view(own, viewer_id, True)
+            return await self._maybe_attach_owner_name(view)
 
         for ref in await self._list_refs(viewer_id, resource_kind):
             if ref.resource_id != resource_id:
@@ -396,11 +408,12 @@ class ResourceAccessService:
                 continue
             if isinstance(record, AgentRecord) and record.source == "team":
                 continue
-            return self._build_view(
+            view = self._build_view(
                 record,
                 viewer_id,
                 ref.permission == ResourcePermission.EDIT,
             )
+            return await self._maybe_attach_owner_name(view)
         raise self._not_found(resource_kind, resource_id)
 
     # ------------------------------------------------------------------
@@ -464,6 +477,10 @@ class ResourceAccessService:
         """
         record = await self._storage.get_agent(viewer_id, agent_id)
         if record is not None:
+            # Soft-deleted agents stay in storage for restore/purge but
+            # must not resolve for chat or other runtime use.
+            if record.deleted_at is not None:
+                return None
             return record
 
         for ref in await self._list_refs(viewer_id, ResourceKind.AGENT):
@@ -473,7 +490,11 @@ class ResourceAccessService:
                 ref.owner_id,
                 ref.resource_id,
             )
-            if record is not None and record.source != "team":
+            if (
+                record is not None
+                and record.source != "team"
+                and record.deleted_at is None
+            ):
                 return record
         return None
 
@@ -608,6 +629,38 @@ class ResourceAccessService:
         return KnowledgeBaseView.model_validate(
             {**record.model_dump(), "editable": editable},
         )
+
+    async def _attach_owner_names(
+        self,
+        views: list[AgentView],
+    ) -> list[AgentView]:
+        """Fill ``owner_name`` from the policy's user directory (cached)."""
+        if not views:
+            return views
+        cache: dict[str, str | None] = {}
+        enriched: list[AgentView] = []
+        for view in views:
+            owner_id = view.user_id
+            if owner_id not in cache:
+                cache[owner_id] = await self._policy.resolve_user_label(
+                    owner_id,
+                )
+            label = cache[owner_id]
+            if label is None:
+                enriched.append(view)
+            else:
+                enriched.append(view.model_copy(update={"owner_name": label}))
+        return enriched
+
+    async def _maybe_attach_owner_name(
+        self,
+        view: ResourceView,
+    ) -> ResourceView:
+        """Attach ``owner_name`` when ``view`` is an :class:`AgentView`."""
+        if not isinstance(view, AgentView):
+            return view
+        enriched = await self._attach_owner_names([view])
+        return enriched[0]
 
     async def _list_refs(
         self,

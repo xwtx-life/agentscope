@@ -64,30 +64,34 @@ async def get_model(
         "model": config.model,
         "parameters": parameters,
     }
+    sig = inspect.signature(model_cls.__init__).parameters
     base_url = getattr(credential, "base_url", None)
-    if (
-        base_url
-        and "client_kwargs" in inspect.signature(model_cls.__init__).parameters
-    ):
+    if base_url and "client_kwargs" in sig:
         init_kwargs["client_kwargs"] = {
             "timeout": _COMPAT_GATEWAY_TIMEOUT_SECS,
         }
+    if config.extra_body and "extra_body" in sig:
+        init_kwargs["extra_body"] = dict(config.extra_body)
+    if config.context_size is not None and "context_size" in sig:
+        init_kwargs["context_size"] = config.context_size
     model = model_cls(**init_kwargs)
 
-    # Override the context size and the formatter's input types with the
-    # built-in model card's when one matches; custom models have no card,
-    # so keep the defaults.
-    try:
-        for card in model_cls.list_models():
-            if card.name == config.model:
-                model.context_size = card.context_size
-                model.formatter.input_types = card.input_types
-                break
-    except Exception:  # pylint: disable=broad-except
-        logger.debug(
-            "Failed to look up model card for %s, using defaults.",
-            config.model,
-        )
+    # Prefer an explicit config override (custom / NewAPI models), else the
+    # built-in model card when one matches.
+    if config.context_size is not None:
+        model.context_size = config.context_size
+    else:
+        try:
+            for card in model_cls.list_models():
+                if card.name == config.model:
+                    model.context_size = card.context_size
+                    model.formatter.input_types = card.input_types
+                    break
+        except Exception:  # pylint: disable=broad-except
+            logger.debug(
+                "Failed to look up model card for %s, using defaults.",
+                config.model,
+            )
 
     return model
 

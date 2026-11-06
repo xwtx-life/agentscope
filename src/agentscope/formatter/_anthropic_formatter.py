@@ -11,7 +11,7 @@ from pydantic import Field
 
 from ._formatter_base import FormatterBase
 from .._logging import logger
-from .._utils._common import _json_loads_with_repair
+from .._utils._common import _sanitize_tool_arguments_dict
 from ..message import (
     Msg,
     TextBlock,
@@ -168,12 +168,11 @@ class _AnthropicFormatterBase(FormatterBase, ABC):
                             "id": block.id,
                             "name": block.name,
                             # Anthropic API expects input as a dict, not a
-                            # JSON string. Use the repair helper so a
-                            # truncated input (from interrupted streaming or
-                            # context compression) degrades to {} instead of
-                            # raising JSONDecodeError.
-                            "input": _json_loads_with_repair(
-                                block.input or "{}",
+                            # JSON string. Sanitize so truncated /
+                            # irreparable input degrades to {} instead of
+                            # 400ing the session on history replay.
+                            "input": _sanitize_tool_arguments_dict(
+                                block.input,
                             ),
                         },
                     )

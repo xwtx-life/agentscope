@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 
-import { credentialApi, customModelsApi, modelApi } from '@/api';
+import { credentialApi, customModelsApi } from '@/api';
 import type { CredentialView, ModelCard } from '@/api';
-import { credentialUsesManualModels } from '@/lib/credential-models';
+import { isCustomChat, type CustomModelCard } from '@/api/customModels';
 
 export interface CredentialWithModels {
 	credential: CredentialView;
@@ -10,16 +10,9 @@ export interface CredentialWithModels {
 }
 
 /**
- * Fetches all credentials and their available models, grouped by provider type.
- * Provider type is read from `credential.data.type`.
- * Credentials without a `type` field or whose model fetch fails are silently skipped.
- *
- * One credential list plus one model list per provider — the most expensive
- * fan-out on the page, and every model picker in the app mounts it. Cached
- * under a shared query key that credential mutations invalidate.
- *
- * OpenAI credentials with a custom base URL (SiliconFlow / NewAPI) only
- * expose user-added custom models — the built-in GPT catalogue is omitted.
+ * Fetches all credentials and their available chat models, grouped by provider.
+ * Built-in catalogues are never shown — only user-added custom chat models.
+ * Embedding customs live under the credential Embedding tab / KB picker.
  */
 async function fetchGroups(): Promise<Record<string, CredentialWithModels[]>> {
 	const { credentials } = await credentialApi.list();
@@ -31,23 +24,14 @@ async function fetchGroups(): Promise<Record<string, CredentialWithModels[]>> {
 			if (!type) return;
 			if (!result[type]) result[type] = [];
 			try {
-				const manualOnly = credentialUsesManualModels(credential);
-				const [builtinRes, custom] = await Promise.all([
-					manualOnly
-						? Promise.resolve({ models: [] as ModelCard[] })
-						: modelApi.list(type),
-					customModelsApi.list(credential.id).catch(() => [] as ModelCard[]),
-				]);
-				const builtin = builtinRes.models;
-				const customNames = new Set(custom.map((m) => m.name));
-				const merged = [
-					...custom,
-					...builtin.filter((m) => !customNames.has(m.name)),
-				].sort((a, b) => b.name.localeCompare(a.name, undefined, { numeric: true }));
-				result[type].push({
-					credential,
-					models: merged,
-				});
+				const custom = await customModelsApi
+					.list(credential.id)
+					.catch(() => [] as CustomModelCard[]);
+				const merged = custom
+					.filter(isCustomChat)
+					.map((m) => m as unknown as ModelCard)
+					.sort((a, b) => b.name.localeCompare(a.name, undefined, { numeric: true }));
+				result[type].push({ credential, models: merged });
 			} catch {
 				result[type].push({ credential, models: [] });
 			}

@@ -1,9 +1,10 @@
 import type { ToolCallBlock } from '@agentscope-ai/agentscope/message';
-import * as mime from 'mime-types';
 import type { ReactNode } from 'react';
 
-import { getResultText, toolArgClass, toolLabelClass } from './_shared';
+import { getResultDataBlocks, getResultText, toolArgClass, toolLabelClass } from './_shared';
 import type { TFunction, ToolCallWithResult } from './types';
+import { DownloadableDataAttachment } from '@/components/chat/DownloadableAttachment';
+import { AttachmentGroup } from '@/components/ui/attachment.tsx';
 
 export function defaultGetDisplayName(call: ToolCallBlock): string {
 	return call.name;
@@ -57,24 +58,32 @@ export function defaultRenderBody(pair: ToolCallWithResult, t: TFunction): React
 		);
 	}
 
-	// TODO: render multimodal outputs
+	const dataBlocks = getResultDataBlocks(result);
 	let text: string;
 	if (typeof result.output === 'string') {
 		text = result.output;
 	} else {
+		// Text only in the pre block; DataBlocks render as download chips below.
 		text = result.output
-			.map((b) => {
-				if (b.type === 'text') return b.text;
-				const mainType = b.source.media_type.split('/')[0].toUpperCase();
-				const ext = (mime.extension(b.source.media_type) || 'bin').toLowerCase();
-				return `[${mainType}.${ext}]`;
-			})
+			.map((b) => (b.type === 'text' ? b.text : ''))
+			.filter(Boolean)
 			.join('\n');
 	}
 
 	return (
-		<pre className="border rounded-sm bg-background p-2 text-xs overflow-auto max-h-[200px] whitespace-pre-wrap">
-			{text}
-		</pre>
+		<div className="flex flex-col gap-2">
+			{text ? (
+				<pre className="border rounded-sm bg-background p-2 text-xs overflow-auto max-h-[200px] whitespace-pre-wrap">
+					{text}
+				</pre>
+			) : null}
+			{dataBlocks.length > 0 && (
+				<AttachmentGroup className="max-w-full px-0.5">
+					{dataBlocks.map((block) => (
+						<DownloadableDataAttachment key={block.id} block={block} />
+					))}
+				</AttachmentGroup>
+			)}
+		</div>
 	);
 }

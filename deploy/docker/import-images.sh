@@ -29,24 +29,63 @@ resolve_archive() {
     return 1
 }
 
+# Under `set -o pipefail`, early-close of a pipe (grep -q / head / awk exit)
+# makes `tar|…` return 141 (SIGPIPE). Read listing into a var instead.
 is_oci_layout() {
-    tar -tf "$1" 2>/dev/null | head -n 40 | grep -q '^blobs/sha256/' && return 0
-    return 1
+    local listing
+    listing="$(tar -tf "$1" 2>/dev/null || true)"
+    [[ "$listing" == blobs/sha256/* || "$listing" == *$'\n'blobs/sha256/* ]]
 }
 
 is_legacy_docker_archive() {
-    tar -tf "$1" 2>/dev/null | head -n 80 | grep -qE '(^|/)layer\.tar$|manifest\.json$' && return 0
-    return 1
+    local listing
+    listing="$(tar -tf "$1" 2>/dev/null || true)"
+    [[ "$listing" == *layer.tar* || "$listing" == *manifest.json* ]]
 }
 
 is_bundle_of_legacies() {
-    tar -tf "$1" 2>/dev/null | grep -qE '\.legacy\.tar$' && return 0
-    return 1
+    local listing
+    listing="$(tar -tf "$1" 2>/dev/null || true)"
+    [[ "$listing" == *.legacy.tar* ]]
+}
+
+# skopeo archives without an explicit dest tag load as untagged IDs.
+# Always re-tag so compose keeps using local/agentscope-*:v0.2.
+tag_for_legacy_file() {
+    case "$(basename "$1")" in
+        *web*) echo "${AGENTSCOPE_WEB_IMAGE:-local/agentscope-web:v0.2}" ;;
+        *api*) echo "${AGENTSCOPE_API_IMAGE:-local/agentscope-api:v0.2}" ;;
+        *) echo "" ;;
+    esac
 }
 
 load_one() {
-    echo "  docker load -i $1"
-    docker load -i "$1"
+    local file="$1"
+    local want_tag
+    want_tag="$(tag_for_legacy_file "$file")"
+    echo "  docker load -i $file"
+    local out
+    out="$(docker load -i "$file")"
+    echo "$out"
+    if [[ -n "$want_tag" ]]; then
+        local id=""
+        if echo "$out" | grep -q 'Loaded image ID:'; then
+            id="$(echo "$out" | sed -n 's/.*Loaded image ID: *sha256:\([a-f0-9]*\).*/\1/p' | tail -n1)"
+        elif echo "$out" | grep -q 'Loaded image:'; then
+            # Already tagged inside the archive; still pin expected compose tag.
+            local loaded
+            loaded="$(echo "$out" | sed -n 's/.*Loaded image: *//p' | tail -n1)"
+            if [[ -n "$loaded" && "$loaded" != "$want_tag" ]]; then
+                docker tag "$loaded" "$want_tag"
+                echo "  tagged ${loaded} -> ${want_tag}"
+            fi
+            return 0
+        fi
+        if [[ -n "$id" ]]; then
+            docker tag "$id" "$want_tag"
+            echo "  tagged ${id} -> ${want_tag}"
+        fi
+    fi
 }
 
 archive="$(resolve_archive "${1:-}" || true)"
@@ -105,4 +144,4 @@ docker images --format 'table {{.Repository}}:{{.Tag}}\t{{.Size}}' \
 echo
 echo "Next:"
 echo "  bash ./up-v02.sh"
-echo "  # (auto: HOST_ROOT=../source, extract source/, start :18082 web + :18083 api)"
+echo "  # (auto: HOST_ROOT=../source, extract source/, start :18080 web + :18082 api)"

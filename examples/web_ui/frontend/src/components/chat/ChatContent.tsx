@@ -7,7 +7,7 @@ import {
 	type ToolCallBlock,
 } from '@agentscope-ai/agentscope/message';
 import { GitBranch, TriangleAlert } from 'lucide-react';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { Button } from '../ui/button';
 import { DiffStats } from './tool-renderers/_shared';
@@ -26,12 +26,71 @@ import {
 	MessageScrollerItem,
 	MessageScrollerProvider,
 	MessageScrollerViewport,
+	useMessageScroller,
+	useMessageScrollerScrollable,
 } from '@/components/ui/message-scroller.tsx';
 import { Spinner } from '@/components/ui/spinner';
 import type { ReplyPhase } from '@/hooks/useMessages';
 import { useTranslation } from '@/i18n/useI18n';
 import type { RealtimeConnectionState } from '@/lib/browserWebRTCTransport';
 import { cn } from '@/lib/utils';
+
+/**
+ * Stick to the live edge while the assistant streams. MessageScroller's
+ * ResizeObserver can miss in-place token growth (same DOM item, no childList
+ * mutation), so we re-pin on each content fingerprint while `scrollable.end`
+ * is false. Scrolling up releases follow until the reader returns to the
+ * bottom or presses the jump button; sending a new message re-arms it.
+ */
+function FollowLiveOutput({
+	phase,
+	liveKey,
+}: {
+	phase: ReplyPhase;
+	liveKey: string;
+}) {
+	const { scrollToEnd } = useMessageScroller();
+	const scrollable = useMessageScrollerScrollable();
+	const prevPhaseRef = useRef(phase);
+
+	// Sending a new message re-arms follow even if the reader had scrolled up.
+	useEffect(() => {
+		const prev = prevPhaseRef.current;
+		prevPhaseRef.current = phase;
+		if (prev === 'idle' && phase === 'streaming') {
+			scrollToEnd({ behavior: 'auto' });
+		}
+	}, [phase, scrollToEnd]);
+
+	// `scrollable.end` is false while pinned to the live edge (and while the
+	// transcript still fits). True means the reader scrolled away — stop.
+	useLayoutEffect(() => {
+		if (phase !== 'streaming') return;
+		if (scrollable.end) return;
+		scrollToEnd({ behavior: 'auto' });
+	}, [liveKey, phase, scrollToEnd, scrollable.end]);
+
+	return null;
+}
+
+/** Cheap fingerprint of the latest message so stream deltas re-trigger follow. */
+function liveOutputKey(msgs: Msg[]): string {
+	const last = msgs[msgs.length - 1];
+	if (!last) return '';
+	const blocks = Array.isArray(last.content) ? last.content : [];
+	let size = 0;
+	for (const block of blocks) {
+		if (!block || typeof block !== 'object') continue;
+		const b = block as unknown as Record<string, unknown>;
+		if (typeof b.text === 'string') size += b.text.length;
+		else if (typeof b.thinking === 'string') size += b.thinking.length;
+		else if (typeof b.input === 'string') size += b.input.length;
+		else if (b.input != null) size += JSON.stringify(b.input).length;
+		else if (typeof b.output === 'string') size += b.output.length;
+		else if (b.output != null) size += JSON.stringify(b.output).length;
+	}
+	return `${msgs.length}:${last.id}:${last.finished_at ?? ''}:${size}`;
+}
 
 /** How long a load may run before it is worth showing a spinner. */
 const SPINNER_DELAY_MS = 150;
@@ -98,7 +157,7 @@ interface ChatContentProps {
 	 */
 	footerSlot?: React.ReactNode;
 	/** @see TextInputProps.allowedInputTypes */
-	allowedInputTypes: string[];
+	allowedInputTypes?: string[];
 	/** @see TextInputProps.fileProcessor */
 	fileProcessor: (file: File) => Promise<ContentBlock | null>;
 	/** Agent owning the open session — drives the directory picker. */
@@ -169,11 +228,14 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 
 	// On an empty session the prompt and the input centre together, so every box
 	// down to the message list shrinks to its content instead of filling.
+	// When there are messages, the scroller must be flex-1 + min-h-0 (never
+	// height:auto / height:100% alone) so it shares the column with TextInput
+	// inside a bounded parent — otherwise overflow is clipped and nothing scrolls.
 	return (
 		<div
 			className={cn(
-				'flex flex-col h-full w-full items-center gap-4',
-				isEmpty && 'justify-center',
+				'flex h-0 min-h-0 w-full flex-1 flex-col items-center gap-4 overflow-hidden',
+				isEmpty && 'h-full justify-center',
 				className,
 			)}
 		>
@@ -186,8 +248,9 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 					{t('chat.greeting')}
 				</span>
 			) : (
-				<MessageScrollerProvider autoScroll={true} defaultScrollPosition={'end'}>
+				<MessageScrollerProvider autoScroll defaultScrollPosition="end">
 					<MessageScroller>
+						<FollowLiveOutput phase={phase} liveKey={liveOutputKey(msgs)} />
 						<MessageScrollerViewport>
 							<MessageScrollerContent>
 								{msgs.map((message, index) => {
@@ -266,7 +329,7 @@ const ChatContentComponent: React.FC<ChatContentProps> = ({
 			)}
 
 			{loading ? null : (
-				<div className="relative min-w-full max-w-full w-full">
+				<div className="relative w-full min-w-0 max-w-full shrink-0">
 					<FlipCard
 						visible={toConfirmedToolCalls.length > 0 || footerSlot !== null}
 						className="absolute bottom-full left-0 right-0 mb-2 z-50"

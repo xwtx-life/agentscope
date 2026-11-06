@@ -16,27 +16,18 @@ import {
 	ChevronRight,
 	CirclePlay,
 	Copy,
-	FileText,
-	FileVideo2,
 	Loader2,
 	TriangleAlert,
 } from 'lucide-react';
-import * as mime from 'mime-types';
 import { memo, useEffect, useRef, useState } from 'react';
 
+import { DownloadableDataAttachment } from './DownloadableAttachment';
 import { renderToolCall } from './tool-renderers';
 import { countDiffStats, DiffStats, getResultDiff } from './tool-renderers/_shared';
 import type { TFunction, ToolCallWithResult } from './tool-renderers/types';
 import { Markdown } from '@/components/markdown';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import {
-	Attachment,
-	AttachmentContent,
-	AttachmentDescription,
-	AttachmentGroup,
-	AttachmentMedia,
-	AttachmentTitle,
-} from '@/components/ui/attachment.tsx';
+import { AttachmentGroup } from '@/components/ui/attachment.tsx';
 import { Badge } from '@/components/ui/badge';
 import { Bubble, BubbleContent } from '@/components/ui/bubble.tsx';
 import { Button } from '@/components/ui/button';
@@ -469,7 +460,7 @@ function ASMessageBubbleComponent({ message }: MessageBubbleProps) {
 				{message.finished_reason === ReplyFinishedReason.ERROR && (
 					<Alert
 						variant="destructive"
-						className="m-2 w-[calc(100%-1rem)] border-red-200 bg-red-50 text-destructive dark:border-red-900 dark:bg-red-950 dark:text-red-50"
+						className="m-2 w-[calc(100%-1rem)] border-red-200 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
 					>
 						<TriangleAlert />
 						<AlertTitle>{t('messageBubble.error.title')}</AlertTitle>
@@ -542,10 +533,16 @@ export const ASMessageBubble = memo(ASMessageBubbleComponent);
 /**
  * A thinking block with a live-ticking "thinking for Xs" header. Kept as its
  * own component so only thinking blocks pay for the per-second timer.
+ *
+ * Collapsed by default (same pattern as Read / tool_call_group): one trigger
+ * line, click to expand the reasoning body. Do not put Markdown under
+ * CollapsibleContent asChild — Markdown does not forward the radix props, so
+ * the body would stay visible and never collapse.
  */
 function ThinkingBlockView({ block }: { block: ThinkingBlock }) {
 	const { t } = useTranslation();
 	const isRunning = !block.finished_at;
+	const hasBody = Boolean(block.thinking?.trim());
 
 	// Tick once per second while running so the elapsed time updates live.
 	const [now, setNow] = useState(() => Date.now());
@@ -559,32 +556,37 @@ function ThinkingBlockView({ block }: { block: ThinkingBlock }) {
 	const endMs = isRunning ? now : new Date(block.finished_at!).getTime();
 	const elapsedSeconds = Math.max(0, (endMs - startMs) / 1000);
 	const elapsedText = formatTime(elapsedSeconds);
+	const label = t(
+		elapsedText === '0s' ? 'messageBubble.thinking' : 'messageBubble.thinkingFor',
+		{ duration: elapsedText },
+	);
+
+	const row = (
+		<div
+			className={cn(
+				'group flex w-full flex-row items-center gap-x-2 text-sm text-muted-foreground',
+				hasBody && 'cursor-pointer hover:text-primary',
+				isRunning && 'shimmer',
+			)}
+		>
+			<span className="min-w-0 truncate transition-colors group-hover:text-foreground">
+				{label}
+			</span>
+			{hasBody && (
+				<ChevronRight className="size-3 shrink-0 transition-transform group-data-[state=open]:rotate-90" />
+			)}
+		</div>
+	);
+
+	if (!hasBody) return row;
+
+	// Default open so Qwen / DeepSeek reasoning is visible without an extra click.
+	// Stay open while streaming; user can still collapse after the block finishes.
 	return (
-		<Collapsible>
-			<CollapsibleTrigger asChild>
-				<div
-					className={cn(
-						'group w-full flex items-center gap-2 text-left text-sm text-muted-foreground cursor-pointer',
-						isRunning && 'shimmer',
-					)}
-				>
-					<span>
-						{t(
-							elapsedText === '0s'
-								? 'messageBubble.thinking'
-								: 'messageBubble.thinkingFor',
-							{ duration: elapsedText },
-						)}
-					</span>
-					<ChevronRight className="hidden group-hover:flex group-data-[state=open]:flex size-3 shrink-0 transition-transform group-data-[state=open]:rotate-90" />
-				</div>
-			</CollapsibleTrigger>
-			<CollapsibleContent asChild>
-				<Markdown
-					animated
-					isAnimating={isRunning}
-					className="text-muted-foreground bg-muted p-2 rounded text-sm"
-				>
+		<Collapsible defaultOpen>
+			<CollapsibleTrigger asChild>{row}</CollapsibleTrigger>
+			<CollapsibleContent className="mt-1 rounded bg-muted p-2 text-sm text-muted-foreground">
+				<Markdown animated isAnimating={isRunning}>
 					{block.thinking}
 				</Markdown>
 			</CollapsibleContent>
@@ -606,65 +608,8 @@ export function ASBlock({ block, ...props }: ASBlockProps) {
 					{block.text}
 				</Markdown>
 			);
-		case 'data': {
-			const dataType = block.source.media_type.split('/')[0];
-			if (dataType === 'audio') return null;
-			const data =
-				block.source.type === 'url'
-					? block.source.url
-					: `data:${block.source.media_type};base64,${block.source.data}`;
-			switch (dataType) {
-				case 'image':
-					return (
-						<Attachment>
-							<AttachmentMedia variant={'image'}>
-								<img src={data} alt={block.name || 'Uploaded image'} />
-							</AttachmentMedia>
-							<AttachmentContent>
-								<AttachmentTitle>{block.name}</AttachmentTitle>
-								<AttachmentDescription>
-									{(
-										mime.extension(block.source.media_type) || 'bin'
-									).toUpperCase()}
-								</AttachmentDescription>
-							</AttachmentContent>
-						</Attachment>
-					);
-				case 'video':
-					return (
-						<Attachment>
-							<AttachmentMedia variant={'icon'}>
-								<FileVideo2 />
-							</AttachmentMedia>
-							<AttachmentContent>
-								<AttachmentTitle>{block.name}</AttachmentTitle>
-								<AttachmentDescription>
-									{(
-										mime.extension(block.source.media_type) || 'bin'
-									).toUpperCase()}
-								</AttachmentDescription>
-							</AttachmentContent>
-						</Attachment>
-					);
-				default:
-					// Unknown files
-					return (
-						<Attachment>
-							<AttachmentMedia variant={'icon'}>
-								<FileText />
-							</AttachmentMedia>
-							<AttachmentContent>
-								<AttachmentTitle>{block.name}</AttachmentTitle>
-								<AttachmentDescription>
-									{(
-										mime.extension(block.source.media_type) || 'bin'
-									).toUpperCase()}
-								</AttachmentDescription>
-							</AttachmentContent>
-						</Attachment>
-					);
-			}
-		}
+		case 'data':
+			return <DownloadableDataAttachment block={block} />;
 		case 'thinking':
 			return <ThinkingBlockView block={block} />;
 		case 'hint': {

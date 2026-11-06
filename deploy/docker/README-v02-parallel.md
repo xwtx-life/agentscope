@@ -82,12 +82,15 @@ cp .env.v02.example .env.v02
 
 chmod +x *.sh
 ./export-images-v02.sh
+# 默认：只打 web 镜像 + 后端源码包（API 镜像不打，业务代码热更新）
+# 仅当 API Dockerfile 依赖变更时：INCLUDE_API=1 ./export-images-v02.sh
+# 只要 web：SKIP_SRC=1 ./export-images-v02.sh
 ```
 
 得到与 `docker/` 同级：
 
-- `agentscope-v02-overlay-images.tar`（api deps + web + nginx）
-- `agentscope-v02-src.tar.gz`（可挂载的后端代码）
+- `agentscope-v02-overlay-images.tar`（默认仅 web；`INCLUDE_API=1` 才含 api deps）
+- `agentscope-v02-src.tar.gz`（可挂载的后端代码；`SKIP_SRC=1` 可跳过）
 
 拷到现网机目录 **`/home/agent/v2`**（`docker/` 与镜像包同级）：
 
@@ -130,7 +133,8 @@ cd /home/agent/v2/docker
 chmod +x *.sh
 bash ./import-images.sh    # 首次：导入镜像
 # 按需改 .env.v02 的 LAN_HOST / CORS（HOST_ROOT / 端口由 up 自动校正）
-bash ./up-v02.sh           # 自动：去 \r、HOST_ROOT=../source、解压 source/、启动
+bash ./up-v02.sh           # 自动：去 \r、HOST_ROOT=../source、有 tar 则覆盖解压 source/、启动
+                           # 本地改过 source/ 不想被覆盖：SKIP_REFRESH_SOURCE=1 ./up-v02.sh
 
 # 浏览器 http://<LAN>:18082 ；setup 的 server URL = http://<LAN>:18083
 
@@ -143,7 +147,7 @@ docker compose --env-file .env.v02 -f compose.v02-parallel.yml restart agentscop
 - 去掉 `.env.v02` 的 `\r`
 - `AGENTSCOPE_HOST_ROOT=../source`
 - 探测本机 IP → `LAN_HOST`，并写好 `AGENTSCOPE_CORS_ORIGINS`（WEB 源）
-- 缺源码则解压 `../agentscope-v02-src.tar.gz` → `../source`
+- 只要存在 `../agentscope-v02-src.tar.gz` 就覆盖解压到 `../source`（已有 source 也会刷新；`SKIP_REFRESH_SOURCE=1` 可跳过）
 - 拉 JWT、`--force-recreate` 启动（无网关，18082 Web / 18083 API）
 
 若 `docker load` 报 **`unrecognized image format`**：说明拷的是 OCI 包（Docker Desktop 直出）。请改用本仓库最新导出的
@@ -165,13 +169,35 @@ docker compose --env-file .env.v02 -f compose.v02-parallel.yml restart agentscop
 1. `curl http://127.0.0.1:18083/health` 正常。
 2. 浏览器打开 `http://<LAN>:18082`；setup 的 server URL 填 `http://<LAN>:18083`。
 3. 用现网账号登录；刷新 `/chat/...` 应仍是前端页（不是 JSON）。
-4. Skill Hub 管理台仍是 `18081`。
+4. Skill Hub 管理台仍是 `18081`（由 `skillhub-edge-v2` 反代共享的 `skillhub-web`；
+   若停了 v0.1 gateway 却看不到 18081，执行一次 `./up-v02.sh` 即可补上）。
 5. 再确认 `18080` 现网仍通。
 
-## 以后若要切流（可选，验收通过后再做）
+## 切流：停 v0.1 业务，v0.2 接管 18080 / 18081
 
-仍可不依赖 v0.1 源码，用容器名操作。SkillHub / Redis / Qdrant 全程不要停。
-回滚：`./down-v02.sh`（勿加 `-v`），v0.1 的 `18080` 保持不动即可。
+并行验收通过后，在现网机执行一次：
+
+```bash
+cd /home/agent/v2/docker
+bash ./cutover-v01-to-v02.sh
+```
+
+脚本会：
+
+1. 趁 v0.1 API 还在跑，同步 JWT  
+2. **只停** v0.1 的 `gateway` / `agentscope-api` / `agentscope-web`（`restart=no`）  
+3. **不停** Redis / Qdrant / SkillHub / Postgres  
+4. 用 `compose.v02-cutover.yml` 启动 v0.2：**网关**占原端口  
+
+| 入口 | 切流后 |
+|------|--------|
+| `http://<LAN>:18080` | v0.2 网关（前端 + API，同源，setup 填同一地址） |
+| `http://<LAN>:18081` | SkillHub（仍由网关 :81 反代到共享 `skillhub-web`） |
+
+需要本机已有 `nginx:1.27-alpine` 镜像；若无，脚本会复用 v0.1 gateway 所用镜像。
+
+回滚：`./down-v02.sh`，再把 v0.1 的 gateway/api/web `docker start` 并恢复 restart 策略。  
+**禁止** `docker compose down -v` / `volume prune`。
 
 ## 脚本（本次只用这些）
 
@@ -179,14 +205,45 @@ docker compose --env-file .env.v02 -f compose.v02-parallel.yml restart agentscop
 |------|------|
 | `pull-v01-secrets.sh` | 从现网 v0.1 API 容器同步 JWT / 加密密钥 / 网络名 |
 | `check-env-v02.sh` | 检查 `.env.v02`、现网 network/volume |
-| `build-v02.sh` / `export-images-v02.sh` | 构建 / 导出镜像 + 源码包 |
+| `build-v02.sh` / `export-images-v02.sh` | 默认只构建/导出 web；源码包另打；`INCLUDE_API=1` 才含 API 镜像 |
 | `export-src-v02.sh` | 只打后端源码包（`src` + `examples/agent_service`） |
-| `up-v02.sh` | 拉密钥后**只**启动 v0.2 overlay |
-| `down-v02.sh` | 停 overlay，不删共享卷 |
+| `up-v02.sh` | 拉密钥后**只**启动 v0.2 overlay（并行端口 18082/18083） |
+| `cutover-v01-to-v02.sh` | 停 v0.1 业务，v0.2 网关接管 18080/18081 |
+| `down-v02.sh` | 停 overlay（parallel 或 cutover），不删共享卷 |
 | `logs-v02.sh` | v0.2 日志 |
+
+## 特权宿主机控制（API）
+
+`compose.v02-parallel.yml` / `compose.v02-cutover.yml` 中 `agentscope-api-v2` 默认：
+
+- `privileged: true`、`user: "0:0"`、`pid: host`
+- 挂载 `/:/host`、`/var/run/docker.sock`
+- 环境变量 `HOST_ROOT=/host`
+
+**镜像内不安装 Docker CLI。** 需要宿主机 `docker` 时用 nsenter：
+
+```bash
+# 容器内验证
+docker exec -it agentscope-stack-v02-agentscope-api-v2-1 bash
+ls /host/home
+nsenter -t 1 -m -u -i -n -- docker ps
+nsenter -t 1 -m -u -i -n -- hostname
+```
+
+聊天里让 agent（Bash / bypass）执行同样命令即可操控宿主机。
+
+改 API 镜像（装 ssh/curl/nsenter 等，仍无 docker 包）后需：
+
+```bash
+INCLUDE_API=1 ./export-images-v02.sh
+# 现网 import + up-v02.sh --force-recreate
+```
+
+**风险**：任意带 Bash 的会话 ≈ 宿主机 root。仅用于受控环境。
 
 ## 风险
 
 - 并行期共用 Redis：验收少写；切流后再停现网 api。
 - JWT 由脚本与现网对齐；不要手改成另一套。
 - 任何时候不要对共享卷 `down -v` / `volume prune`。
+- 特权 API 容器可操控整机；勿暴露给不可信用户。

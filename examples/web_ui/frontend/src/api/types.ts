@@ -11,6 +11,10 @@ export interface ChatModelConfig {
 	credential_id: string;
 	model: string;
 	parameters: Record<string, unknown>;
+	/** Optional context window override for custom / gateway models. */
+	context_size?: number | null;
+	/** Optional extra request body for OpenAI-compatible gateways. */
+	extra_body?: Record<string, unknown> | null;
 }
 
 export interface TTSModelConfig {
@@ -73,6 +77,11 @@ export interface AgentView extends RecordBase {
 	 * for agents shared to the viewer with read-only permission.
 	 */
 	editable: boolean;
+	/**
+	 * Display name / email of the agent owner when the server can resolve
+	 * it. Used by the agent picker badge; may be omitted on older APIs.
+	 */
+	owner_name?: string | null;
 }
 
 export interface CreateAgentRequest {
@@ -673,6 +682,8 @@ export interface SkillSubmission {
 	id: string;
 	tenant_id: string;
 	submitted_by: string;
+	/** Resolved display name / email; prefer over submitted_by in UI. */
+	submitted_by_name?: string | null;
 	name: string;
 	display_name: string | null;
 	description: string;
@@ -684,6 +695,8 @@ export interface SkillSubmission {
 	archive_size: number;
 	archive_sha256: string;
 	approved_by: string | null;
+	/** Resolved display name / email; prefer over approved_by in UI. */
+	approved_by_name?: string | null;
 	reviewed_at: string | null;
 	published_namespace: string | null;
 	published_slug: string | null;

@@ -26,9 +26,14 @@ import { KnowledgePage } from '@/pages/knowledge';
 import { LoginPage } from '@/pages/login';
 import { RegisterPage } from '@/pages/register';
 import { SchedulePage } from '@/pages/schedule';
-import { SetupPage } from '@/pages/setup';
+import { ensureFixedServerUrl, SetupPage } from '@/pages/setup';
+import { AuditPage } from '@/pages/audit';
+import { ManagementPage } from '@/pages/management';
 import { ProfilePage } from '@/pages/profile';
 import { UsersPage } from '@/pages/users';
+
+// Pin API host for this deployment (overrides any stale localStorage value).
+ensureFixedServerUrl();
 
 function SetupPageRoute() {
 	const navigate = useNavigate();
@@ -46,9 +51,7 @@ function SetupPageRoute() {
 
 function LoginPageRoute({ onAuthed }: { onAuthed: () => void }) {
 	const navigate = useNavigate();
-	if (!localStorage.getItem('server_url')) {
-		return <Navigate to="/setup" replace />;
-	}
+	ensureFixedServerUrl();
 	if (isLoggedIn()) {
 		return <Navigate to="/" replace />;
 	}
@@ -66,9 +69,7 @@ function LoginPageRoute({ onAuthed }: { onAuthed: () => void }) {
 
 function RegisterPageRoute({ onAuthed }: { onAuthed: () => void }) {
 	const navigate = useNavigate();
-	if (!localStorage.getItem('server_url')) {
-		return <Navigate to="/setup" replace />;
-	}
+	ensureFixedServerUrl();
 	if (isLoggedIn()) {
 		return <Navigate to="/" replace />;
 	}
@@ -85,9 +86,7 @@ function RegisterPageRoute({ onAuthed }: { onAuthed: () => void }) {
 }
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
-	if (!localStorage.getItem('server_url')) {
-		return <Navigate to="/setup" replace />;
-	}
+	ensureFixedServerUrl();
 	if (!isLoggedIn()) {
 		return <Navigate to="/login" replace />;
 	}
@@ -121,8 +120,10 @@ function buildRouter(onAuthed: () => void) {
 						{ path: '/skill/:hubId', element: <SkillHubPage /> },
 						{ path: '/knowledge', element: <KnowledgePage /> },
 						{ path: '/knowledge/:kbId', element: <KnowledgePage /> },
+						{ path: '/management', element: <ManagementPage /> },
 						{ path: '/admin', element: <AdminPage /> },
 						{ path: '/users', element: <UsersPage /> },
+						{ path: '/audit', element: <AuditPage /> },
 						{ path: '/profile', element: <ProfilePage /> },
 					],
 				},

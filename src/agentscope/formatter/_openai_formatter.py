@@ -11,6 +11,7 @@ from pydantic import Field
 
 from ._formatter_base import FormatterBase
 from .._logging import logger
+from .._utils._common import _sanitize_tool_arguments_json_str
 from ..message import (
     Msg,
     URLSource,
@@ -338,7 +339,14 @@ class OpenAIChatFormatter(_OpenAIFormatterBase):
                             "type": "function",
                             "function": {
                                 "name": block.name,
-                                "arguments": block.input,
+                                # Sanitize so truncated / malformed
+                                # arguments in history cannot 400 the
+                                # whole session on replay.
+                                "arguments": (
+                                    _sanitize_tool_arguments_json_str(
+                                        block.input,
+                                    )
+                                ),
                             },
                         },
                     )

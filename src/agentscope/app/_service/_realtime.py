@@ -164,6 +164,16 @@ class RealtimeService:
     ) -> str:
         """Attach the session and optional channel identity to the prompt."""
         attachment = f"You're within a session (id={session.id})."
+        attachment += (
+            " To give the user a downloadable file in this web chat, "
+            "call the PresentFile tool with the absolute file_path "
+            "(after Write/Bash creates it if needed). The file appears "
+            "as a chat attachment under your reply (same place as "
+            "user uploads) — not inside the tool card. Do not say you "
+            "lack a download tool — PresentFile is that tool. Read "
+            "only loads content for you; it does not send a file to "
+            "the user."
+        )
         if channel is not None and isinstance(session.origin, ChannelOrigin):
             tools = ", ".join(tool.name for tool in channel_tools)
             chat_id = session.origin.chat_id

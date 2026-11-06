@@ -9,6 +9,7 @@ from pydantic import Field
 
 from ._openai_formatter import _OpenAIFormatterBase
 from .._logging import logger
+from .._utils._common import _sanitize_tool_arguments_json_str
 from ..message import (
     Msg,
     TextBlock,
@@ -340,7 +341,9 @@ class OpenAIResponseFormatter(_OpenAIResponseFormatterBase):
                             "type": "function_call",
                             "call_id": block.id,
                             "name": block.name,
-                            "arguments": block.input,
+                            "arguments": _sanitize_tool_arguments_json_str(
+                                block.input,
+                            ),
                         },
                     )
 

@@ -27,7 +27,12 @@ export interface Department {
 }
 
 function displayName(user: AuthUser) {
-	return user.email || user.username;
+	return (
+		(user.display_name || '').trim() ||
+		user.email ||
+		user.username ||
+		''
+	);
 }
 
 function cacheUser(user: AuthUser) {
@@ -73,7 +78,11 @@ export const authApi = {
 		return res;
 	},
 
-	me: () => client.get<AuthUser>('/auth/me', undefined, { silent: true }),
+	me: async () => {
+		const user = await client.get<AuthUser>('/auth/me', undefined, { silent: true });
+		cacheUser(user);
+		return user;
+	},
 
 	logout: async () => {
 		try {

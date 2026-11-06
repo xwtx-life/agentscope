@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 
-import { agentApi } from '../api';
+import { agentApi, managementApi } from '../api';
 import type { AgentView, CreateAgentRequest, UpdateAgentRequest } from '../api';
 
 /**
@@ -49,10 +49,10 @@ export function useAgents() {
 		[refetch],
 	);
 
-	/** Deletes an agent and refreshes the list. */
+	/** Soft-deletes an agent (retention trash) and refreshes the list. */
 	const remove = useCallback(
 		async (agentId: string) => {
-			await agentApi.delete(agentId);
+			await managementApi.softDeleteAgent(agentId);
 			await refetch();
 		},
 		[refetch],

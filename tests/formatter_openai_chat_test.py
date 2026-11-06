@@ -4,6 +4,7 @@ OpenAIMultiAgentFormatter, following the reference test style with exact
 ground-truth comparisons.
 """
 import base64
+import json
 import tempfile
 from pathlib import Path
 from unittest import IsolatedAsyncioTestCase
@@ -1143,3 +1144,38 @@ class TestOpenAIFormatter(IsolatedAsyncioTestCase):
             ],
             res,
         )
+
+    async def test_chat_formatter_sanitizes_truncated_tool_arguments(
+        self,
+    ) -> None:
+        """Truncated tool-call arguments in history must be repaired so
+        replaying the session cannot 400 the upstream API."""
+        fmt = OpenAIChatFormatter()
+        truncated = (
+            '{"path": "/tmp/a.py", "old_string": "    # Anthropic think'
+        )
+        msgs = [
+            AssistantMsg(
+                name="assistant",
+                content=[
+                    ToolCallBlock(
+                        id="call_edit",
+                        name="edit_file",
+                        input=truncated,
+                    ),
+                    ToolResultBlock(
+                        id="call_edit",
+                        name="edit_file",
+                        output="ok",
+                        state=ToolResultState.SUCCESS,
+                    ),
+                ],
+            ),
+        ]
+
+        res = await fmt.format(msgs)
+        self.assertEqual(res[0]["role"], "assistant")
+        args = res[0]["tool_calls"][0]["function"]["arguments"]
+        # Must be valid JSON that upstream proxies can parse.
+        parsed = json.loads(args)
+        self.assertIsInstance(parsed, dict)

@@ -66,6 +66,9 @@ export function AddSkillDialog({ children, present, onUpload, onAddFromLibrary }
 	const { skills, loading } = useSkills();
 
 	const selectable = skills.filter((skill) => !present.has(skill.name));
+	const allSelected =
+		selectable.length > 0 && selectable.every((skill) => picked.has(skill.id));
+	const someSelected = selectable.some((skill) => picked.has(skill.id));
 
 	const toggle = (skill: SkillView) => {
 		setPicked((prev) => {
@@ -74,6 +77,14 @@ export function AddSkillDialog({ children, present, onUpload, onAddFromLibrary }
 			else next.add(skill.id);
 			return next;
 		});
+	};
+
+	const toggleAll = () => {
+		if (allSelected) {
+			setPicked(new Set());
+			return;
+		}
+		setPicked(new Set(selectable.map((skill) => skill.id)));
 	};
 
 	const close = () => {
@@ -161,6 +172,33 @@ export function AddSkillDialog({ children, present, onUpload, onAddFromLibrary }
 								</Empty>
 							) : (
 								<ItemGroup className="gap-1">
+									{selectable.length > 0 && (
+										<Item
+											size="sm"
+											className="sticky top-0 z-10 cursor-pointer bg-background/95 backdrop-blur-sm"
+											onClick={toggleAll}
+										>
+											<Checkbox
+												checked={
+													allSelected
+														? true
+														: someSelected
+															? 'indeterminate'
+															: false
+												}
+												onClick={(e) => e.stopPropagation()}
+												onCheckedChange={toggleAll}
+												aria-label={t('common.selectAll')}
+											/>
+											<ItemContent>
+												<ItemTitle>
+													<span className="text-sm font-medium">
+														{t('common.selectAll')}
+													</span>
+												</ItemTitle>
+											</ItemContent>
+										</Item>
+									)}
 									{skills.map((skill) => {
 										const already = present.has(skill.name);
 										return (

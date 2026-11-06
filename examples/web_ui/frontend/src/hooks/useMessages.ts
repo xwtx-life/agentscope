@@ -9,7 +9,7 @@ import type {
 	UserConfirmResultEvent,
 } from '@agentscope-ai/agentscope/event';
 import { appendEvent, AssistantMsg, UserMsg } from '@agentscope-ai/agentscope/message';
-import type { Msg, ContentBlock } from '@agentscope-ai/agentscope/message';
+import type { DataBlock, Msg, ContentBlock } from '@agentscope-ai/agentscope/message';
 import type { ToolCallBlock } from '@agentscope-ai/agentscope/message';
 import { useState, useCallback, useRef, useEffect } from 'react';
 
@@ -243,6 +243,19 @@ export function useMessages(
 					: currentReplyRef.current;
 				if (reply) {
 					appendEvent(reply, event);
+					// SDK 0.0.15 ``appendEvent`` drops ``DataBlockStartEvent.name``,
+					// so downloads fall back to ``attachment.bin``. Restore the
+					// real filename from the wire event (Python always sends it).
+					if (event.type === EventType.DATA_BLOCK_START) {
+						const e = event as DataBlockStartEvent & { name?: string | null };
+						if (e.name?.trim()) {
+							const block = reply.content.find(
+								(b): b is DataBlock =>
+									b.type === 'data' && b.id === e.block_id,
+							);
+							if (block) block.name = e.name.trim();
+						}
+					}
 					// ``appendEvent`` mutates in place, which would leave
 					// every Msg identical across renders and force the whole
 					// list to re-render on each delta. Republish just the
@@ -340,11 +353,16 @@ export function useMessages(
 					const tail = messages[messages.length - 1];
 					if (is_running || hasPendingToolCall(tail)) {
 						setPhase('streaming');
-						if (hasPendingToolCall(tail)) {
-							// Prime the ref so continuation events (which
-							// arrive without a fresh REPLY_START) apply to
-							// the right msg.
-							currentReplyRef.current = tail ?? null;
+						// Prime the ref for mid-stream refresh: the assistant
+						// bubble may already be snapshotted in storage, and
+						// SSE replay continues with deltas (no new
+						// REPLY_START). Same for HITL parked on a tool_call.
+						if (
+							tail &&
+							(hasPendingToolCall(tail) ||
+								(tail.role === 'assistant' && !tail.finished_at))
+						) {
+							currentReplyRef.current = tail;
 						}
 					}
 					// Published synchronously, not through `scheduleUpdate`:

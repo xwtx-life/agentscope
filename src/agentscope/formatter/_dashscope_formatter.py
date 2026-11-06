@@ -11,6 +11,7 @@ from pydantic import Field
 
 from ._formatter_base import FormatterBase
 from .._logging import logger
+from .._utils._common import _sanitize_tool_arguments_json_str
 from ..message import (
     Msg,
     TextBlock,
@@ -323,7 +324,11 @@ class DashScopeChatFormatter(_DashScopeFormatterBase):
                             "type": "function",
                             "function": {
                                 "name": block.name,
-                                "arguments": block.input,
+                                "arguments": (
+                                    _sanitize_tool_arguments_json_str(
+                                        block.input,
+                                    )
+                                ),
                             },
                         },
                     )

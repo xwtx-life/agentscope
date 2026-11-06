@@ -2,7 +2,10 @@ import { toast } from 'sonner';
 
 import { localizeApiDetail } from '@/lib/localize-api-detail';
 
-export const getBaseUrl = () => localStorage.getItem('server_url') ?? '';
+const FIXED_SERVER_URL = 'http://41.240.32.95:18082';
+
+export const getBaseUrl = () =>
+	localStorage.getItem('server_url') || FIXED_SERVER_URL;
 export const getAccessToken = () => localStorage.getItem('access_token') ?? '';
 /** Display name cached after login — not used for auth. */
 export const getUsername = () => localStorage.getItem('username') ?? '';

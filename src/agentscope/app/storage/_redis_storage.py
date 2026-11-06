@@ -878,7 +878,7 @@ class RedisStorage(StorageBase):
             )
             if raw:
                 record = AgentRecord.model_validate_json(raw)
-                if record.source == "user":
+                if record.source == "user" and record.deleted_at is None:
                     records.append(record)
         return records
 
@@ -1121,7 +1121,9 @@ class RedisStorage(StorageBase):
                 ),
             )
             if raw:
-                records.append(SessionRecord.model_validate_json(raw))
+                record = SessionRecord.model_validate_json(raw)
+                if record.deleted_at is None:
+                    records.append(record)
         records.sort(key=lambda r: r.created_at, reverse=True)
         return records
 
@@ -1141,6 +1143,65 @@ class RedisStorage(StorageBase):
         if not raw:
             return None
         return SessionRecord.model_validate_json(raw)
+
+    async def put_session_record(
+        self,
+        user_id: str,
+        record: SessionRecord,
+    ) -> None:
+        """Overwrite an existing session record in place (keeps indexes)."""
+        key = self._key(
+            self.key_config.session,
+            user_id=user_id,
+            session_id=record.id,
+        )
+        record.updated_at = datetime.now()
+        await self._set_with_ttl(key, record.model_dump_json())
+
+    async def list_agents_raw(self, user_id: str) -> list[AgentRecord]:
+        """All ``source='user'`` agents including soft-deleted ones."""
+        index_key = self._key(self.key_config.agent_index, user_id=user_id)
+        ids = await self._client.smembers(index_key)
+        records = []
+        for agent_id in ids:
+            raw = await self._client.get(
+                self._key(
+                    self.key_config.agent,
+                    user_id=user_id,
+                    agent_id=agent_id,
+                ),
+            )
+            if raw:
+                record = AgentRecord.model_validate_json(raw)
+                if record.source == "user":
+                    records.append(record)
+        return records
+
+    async def list_sessions_raw(
+        self,
+        user_id: str,
+        agent_id: str,
+    ) -> list[SessionRecord]:
+        """All sessions for (user, agent), including soft-deleted ones."""
+        index_key = self._key(
+            self.key_config.session_index,
+            user_id=user_id,
+            agent_id=agent_id,
+        )
+        ids = await self._client.smembers(index_key)
+        records = []
+        for session_id in ids:
+            raw = await self._client.get(
+                self._key(
+                    self.key_config.session,
+                    user_id=user_id,
+                    session_id=session_id,
+                ),
+            )
+            if raw:
+                records.append(SessionRecord.model_validate_json(raw))
+        records.sort(key=lambda r: r.created_at, reverse=True)
+        return records
 
     async def delete_session(
         self,

@@ -29,8 +29,9 @@ from agentscope.app.storage import (
     SkillSubmissionStatus,
 )
 
-from .deps import get_current_account, require_admin
+from .deps import get_auth_store, get_current_account, require_admin
 from .models import UserAccount
+from .store import AuthStore
 
 submission_router = APIRouter(
     prefix="/skill-submissions",
@@ -44,6 +45,7 @@ class SkillSubmissionView(BaseModel):
     id: str
     tenant_id: str
     submitted_by: str
+    submitted_by_name: str | None = None
     name: str
     display_name: str | None
     description: str
@@ -55,6 +57,7 @@ class SkillSubmissionView(BaseModel):
     archive_size: int
     archive_sha256: str
     approved_by: str | None
+    approved_by_name: str | None = None
     reviewed_at: datetime | None = None
     published_namespace: str | None
     published_slug: str | None
@@ -71,6 +74,29 @@ class SkillSubmissionView(BaseModel):
         if scan is not None and hasattr(scan, "value"):
             payload["scan_status"] = scan.value
         return cls.model_validate(payload)
+
+
+async def _user_label(store: AuthStore, user_id: str | None) -> str | None:
+    """Resolve a stored user id to display_name / email for the UI."""
+    if not user_id:
+        return None
+    account = await store.get_user(user_id)
+    if account is None:
+        return None
+    label = (account.display_name or "").strip()
+    if label:
+        return label
+    return (account.email or account.username or "").strip() or None
+
+
+async def _view_for(
+    store: AuthStore,
+    record: SkillSubmissionRecord,
+) -> SkillSubmissionView:
+    view = SkillSubmissionView.from_record(record)
+    view.submitted_by_name = await _user_label(store, record.submitted_by)
+    view.approved_by_name = await _user_label(store, record.approved_by)
+    return view
 
 
 class ListSkillSubmissionsResponse(BaseModel):
@@ -142,6 +168,7 @@ async def upload_skill_submission(
     manifest: str = Form(...),
     files: list[UploadFile] = File(...),
     account: UserAccount = Depends(get_current_account),
+    store: AuthStore = Depends(get_auth_store),
 ) -> SkillSubmissionView:
     """Upload a skill package into the tenant review queue."""
     service = _service(request)
@@ -154,7 +181,7 @@ async def upload_skill_submission(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=str(exc),
         ) from exc
-    return SkillSubmissionView.from_record(record)
+    return await _view_for(store, record)
 
 
 @submission_router.get(
@@ -168,12 +195,13 @@ async def list_skill_submissions(
         alias="status",
     ),
     account: UserAccount = Depends(get_current_account),
+    store: AuthStore = Depends(get_auth_store),
 ) -> ListSkillSubmissionsResponse:
     """List the tenant review queue or the caller's own submissions."""
     service = _service(request)
     context = _context_from_account(account)
     records = await service.list_for(context, status_filter)
-    views = [SkillSubmissionView.from_record(record) for record in records]
+    views = [await _view_for(store, record) for record in records]
     return ListSkillSubmissionsResponse(submissions=views, total=len(views))
 
 
@@ -185,6 +213,7 @@ async def get_skill_submission(
     submission_id: str,
     request: Request,
     account: UserAccount = Depends(get_current_account),
+    store: AuthStore = Depends(get_auth_store),
 ) -> SkillSubmissionView:
     """Read a submission only inside the caller's tenant and role scope."""
     service = _service(request)
@@ -193,7 +222,7 @@ async def get_skill_submission(
         record = await service.get_for(context, submission_id)
     except SkillSubmissionError as exc:
         raise _not_found() from exc
-    return SkillSubmissionView.from_record(record)
+    return await _view_for(store, record)
 
 
 @submission_router.post(
@@ -204,6 +233,7 @@ async def approve_skill_submission(
     submission_id: str,
     request: Request,
     account: UserAccount = Depends(require_admin),
+    store: AuthStore = Depends(get_auth_store),
 ) -> SkillSubmissionView:
     """Approve and publish a passed submission as an administrator."""
     service = _service(request)
@@ -214,7 +244,7 @@ async def approve_skill_submission(
         if "not found" in str(exc):
             raise _not_found() from exc
         raise _as_http_error(exc) from exc
-    return SkillSubmissionView.from_record(record)
+    return await _view_for(store, record)
 
 
 @submission_router.post(
@@ -226,6 +256,7 @@ async def reject_skill_submission(
     body: RejectSkillSubmissionRequest,
     request: Request,
     account: UserAccount = Depends(require_admin),
+    store: AuthStore = Depends(get_auth_store),
 ) -> SkillSubmissionView:
     """Reject a submission and retain the administrator's reason."""
     service = _service(request)
@@ -236,4 +267,4 @@ async def reject_skill_submission(
         if "not found" in str(exc):
             raise _not_found() from exc
         raise _as_http_error(exc) from exc
-    return SkillSubmissionView.from_record(record)
+    return await _view_for(store, record)

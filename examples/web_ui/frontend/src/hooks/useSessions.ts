@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 
-import { sessionApi } from '../api';
+import { managementApi, sessionApi } from '../api';
 import type { SessionView, CreateSessionRequest, UpdateSessionRequest } from '../api';
 
 /** Stable empty list, so `sessions` keeps its identity between renders. */
@@ -94,7 +94,7 @@ export function useSessions(agentId: string | null) {
 	const remove = useCallback(
 		async (sessionId: string) => {
 			if (!agentId) throw new Error('No agent selected');
-			await sessionApi.delete(sessionId, agentId);
+			await managementApi.softDeleteSession(sessionId, agentId);
 			await invalidate();
 		},
 		[agentId, invalidate],

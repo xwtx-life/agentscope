@@ -1,10 +1,15 @@
-import type { ToolResultBlock } from '@agentscope-ai/agentscope/message';
-import { Ban, Check, ChevronRight, LoaderCircle, Minus, Plus, X } from 'lucide-react';
+import type { DataBlock, ToolResultBlock } from '@agentscope-ai/agentscope/message';
+import { Ban, Check, ChevronRight, Download, LoaderCircle, Minus, Plus, X } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { toast } from 'sonner';
 
 import type { ToolCallWithResult } from './types';
+import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Separator } from '@/components/ui/separator';
+import { useChatSession } from '@/context/ChatSessionContext';
+import { useTranslation } from '@/i18n/useI18n';
+import { downloadWorkspacePath } from '@/lib/download-attachment';
 import { cn } from '@/lib/utils';
 import { formatNumber } from '@/utils/common.ts';
 
@@ -34,6 +39,14 @@ export function getResultText(result?: ToolResultBlock): string {
 		return result.output.map((b) => (b.type === 'text' ? b.text : '')).join('\n');
 	}
 	return '';
+}
+
+/** Collect ``DataBlock`` entries from a tool result (images, PDFs, …). */
+export function getResultDataBlocks(result?: ToolResultBlock): DataBlock[] {
+	if (!result || typeof result.output === 'string' || !Array.isArray(result.output)) {
+		return [];
+	}
+	return result.output.filter((b): b is DataBlock => b.type === 'data');
 }
 
 /**
@@ -179,15 +192,50 @@ export function getResultDiff(result: { metadata?: Record<string, unknown> }): s
 
 /**
  * Framed body box shared by file-oriented tools (Read / Edit / Write): a
- * bordered card with the file path as a header, a separator, then the tool's
- * own content (numbered source lines for Read, a diff for Edit / Write).
+ * bordered card with the file path as a header (plus download when the
+ * chat session is known), a separator, then the tool's own content.
  */
 export function FramedFileBody({ filePath, children }: { filePath?: string; children: ReactNode }) {
+	const { t } = useTranslation();
+	const { agentId, sessionId } = useChatSession();
+	const canDownload = Boolean(filePath && agentId && sessionId);
+
+	const handleDownload = async () => {
+		if (!filePath || !agentId || !sessionId) return;
+		try {
+			await downloadWorkspacePath({ agentId, sessionId, path: filePath });
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : t('messageBubble.downloadFailed'));
+		}
+	};
+
 	return (
 		<div className="flex flex-col border rounded-sm bg-background">
 			{filePath && (
 				<>
-					<div className="px-2 py-1 whitespace-nowrap overflow-x-auto">{filePath}</div>
+					<div className="flex items-center gap-1 px-2 py-1">
+						<div className="min-w-0 flex-1 whitespace-nowrap overflow-x-auto">
+							{filePath}
+						</div>
+						{canDownload && (
+							<Button
+								size="icon-xs"
+								variant="ghost"
+								className="shrink-0 text-muted-foreground"
+								tooltip={t('messageBubble.downloadAttachment', {
+									name:
+										filePath
+											.replace(/\\/g, '/')
+											.split('/')
+											.filter(Boolean)
+											.pop() || filePath,
+								})}
+								onClick={() => void handleDownload()}
+							>
+								<Download className="size-3.5" />
+							</Button>
+						)}
+					</div>
 					<Separator />
 				</>
 			)}

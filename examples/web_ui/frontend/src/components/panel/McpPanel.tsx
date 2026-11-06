@@ -164,7 +164,7 @@ function McpRow({ mcp, installed, onDelete }: McpRowProps) {
 				) : (
 					<Alert
 						variant="destructive"
-						className="basis-full border-red-200 bg-red-50 text-destructive dark:border-red-900 dark:bg-red-950 dark:text-red-50"
+						className="basis-full border-red-200 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
 					>
 						<TriangleAlert />
 						<AlertTitle>{t('panel.mcp.unhealthy')}</AlertTitle>
