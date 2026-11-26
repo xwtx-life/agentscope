@@ -83,6 +83,18 @@ const DETAIL_RULES: Array<{
 		zh: '用户名或密码错误。',
 	},
 	{
+		match: /Invalid or expired token\.?/i,
+		zh: '登录已过期，请重新登录',
+	},
+	{
+		match: /Not authenticated\.?/i,
+		zh: '登录已过期，请重新登录',
+	},
+	{
+		match: /Could not validate credentials\.?/i,
+		zh: '登录已过期，请重新登录',
+	},
+	{
 		match: /department not found/i,
 		zh: '未找到该部门。',
 	},

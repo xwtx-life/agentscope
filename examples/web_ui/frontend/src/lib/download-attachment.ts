@@ -1,7 +1,7 @@
 import type { DataBlock } from '@agentscope-ai/agentscope/message';
 import * as mime from 'mime-types';
 
-import { getAccessToken, getBaseUrl } from '@/api/client';
+import { forceLogout, getAccessToken, getBaseUrl } from '@/api/client';
 
 /** File extension from a path/name, without the dot. */
 export function extensionFromName(name: string | null | undefined): string | null {
@@ -94,6 +94,10 @@ export async function downloadDataBlock(block: DataBlock): Promise<void> {
 		const res = await fetch(url.startsWith('/') ? `${getBaseUrl()}${url}` : url, {
 			headers,
 		});
+		if (res.status === 401) {
+			forceLogout();
+			throw new Error('登录已过期，请重新登录');
+		}
 		if (!res.ok) {
 			throw new Error(`Download failed (${res.status})`);
 		}
@@ -135,6 +139,10 @@ export async function downloadWorkspacePath(params: WorkspaceDownloadParams): Pr
 	if (token) headers.Authorization = `Bearer ${token}`;
 
 	const mint = await fetch(tokenUrl.toString(), { method: 'POST', headers });
+	if (mint.status === 401) {
+		forceLogout();
+		throw new Error('登录已过期，请重新登录');
+	}
 	if (!mint.ok) {
 		const detail = await mint.text();
 		throw new Error(detail || `Failed to mint download token (${mint.status})`);

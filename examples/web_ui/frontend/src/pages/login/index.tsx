@@ -1,5 +1,5 @@
 import { CircleAlert, Loader2 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { authApi } from '@/api';
@@ -13,11 +13,39 @@ import {
 	CardHeader,
 	CardTitle,
 } from '@/components/ui/card.tsx';
+import { Checkbox } from '@/components/ui/checkbox.tsx';
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field.tsx';
 import { Input } from '@/components/ui/input.tsx';
 import { useTranslation } from '@/i18n/useI18n.ts';
 import { formatApiErrorForAlert } from '@/lib/api-error.ts';
 import { cn } from '@/lib/utils.ts';
+
+const REMEMBER_KEY = 'login_remember';
+
+interface RememberedLogin {
+	email: string;
+	password: string;
+}
+
+function loadRemembered(): RememberedLogin | null {
+	try {
+		const raw = localStorage.getItem(REMEMBER_KEY);
+		if (!raw) return null;
+		const parsed = JSON.parse(raw) as Partial<RememberedLogin>;
+		if (typeof parsed.email !== 'string' || typeof parsed.password !== 'string') return null;
+		return { email: parsed.email, password: parsed.password };
+	} catch {
+		return null;
+	}
+}
+
+function saveRemembered(email: string, password: string) {
+	localStorage.setItem(REMEMBER_KEY, JSON.stringify({ email, password }));
+}
+
+function clearRemembered() {
+	localStorage.removeItem(REMEMBER_KEY);
+}
 
 interface Props {
 	onComplete: () => void;
@@ -26,8 +54,10 @@ interface Props {
 
 export const LoginPage = ({ onComplete, className }: Props) => {
 	const { t } = useTranslation();
-	const [email, setEmail] = useState('');
-	const [password, setPassword] = useState('');
+	const initial = useMemo(() => loadRemembered(), []);
+	const [email, setEmail] = useState(initial?.email ?? '');
+	const [password, setPassword] = useState(initial?.password ?? '');
+	const [rememberMe, setRememberMe] = useState(!!initial);
 	const [busy, setBusy] = useState(false);
 	const [errorMsg, setErrorMsg] = useState('');
 
@@ -37,6 +67,11 @@ export const LoginPage = ({ onComplete, className }: Props) => {
 		setErrorMsg('');
 		try {
 			await authApi.login({ email: email.trim(), password });
+			if (rememberMe) {
+				saveRemembered(email.trim(), password);
+			} else {
+				clearRemembered();
+			}
 			onComplete();
 		} catch (err) {
 			if (err instanceof ApiError) {
@@ -82,6 +117,21 @@ export const LoginPage = ({ onComplete, className }: Props) => {
 										autoComplete="current-password"
 										required
 									/>
+								</Field>
+								<Field orientation="horizontal">
+									<label
+										htmlFor="login-remember"
+										className="flex items-center gap-2 text-sm cursor-pointer select-none"
+									>
+										<Checkbox
+											id="login-remember"
+											checked={rememberMe}
+											onCheckedChange={(checked) =>
+												setRememberMe(checked === true)
+											}
+										/>
+										{t('auth.rememberPassword')}
+									</label>
 								</Field>
 								{errorMsg && (
 									<Alert variant="destructive">

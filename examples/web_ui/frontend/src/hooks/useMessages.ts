@@ -8,14 +8,15 @@ import type {
 	ReplyStartEvent,
 	UserConfirmResultEvent,
 } from '@agentscope-ai/agentscope/event';
-import { appendEvent, AssistantMsg, UserMsg } from '@agentscope-ai/agentscope/message';
-import type { DataBlock, Msg, ContentBlock } from '@agentscope-ai/agentscope/message';
+import { AssistantMsg, UserMsg } from '@agentscope-ai/agentscope/message';
+import type { Msg, ContentBlock } from '@agentscope-ai/agentscope/message';
 import type { ToolCallBlock } from '@agentscope-ai/agentscope/message';
 import { useState, useCallback, useRef, useEffect } from 'react';
 
 import { sessionApi, takeFreshlyCreated } from '@/api';
 import { chatApi } from '@/api';
 import { useAudioManager } from '@/context/AudioContext';
+import { appendEvent } from '@/lib/append-event';
 
 /**
  * One pending subagent HITL request, projected from a team *member*
@@ -243,19 +244,6 @@ export function useMessages(
 					: currentReplyRef.current;
 				if (reply) {
 					appendEvent(reply, event);
-					// SDK 0.0.15 ``appendEvent`` drops ``DataBlockStartEvent.name``,
-					// so downloads fall back to ``attachment.bin``. Restore the
-					// real filename from the wire event (Python always sends it).
-					if (event.type === EventType.DATA_BLOCK_START) {
-						const e = event as DataBlockStartEvent & { name?: string | null };
-						if (e.name?.trim()) {
-							const block = reply.content.find(
-								(b): b is DataBlock =>
-									b.type === 'data' && b.id === e.block_id,
-							);
-							if (block) block.name = e.name.trim();
-						}
-					}
 					// ``appendEvent`` mutates in place, which would leave
 					// every Msg identical across renders and force the whole
 					// list to re-render on each delta. Republish just the
@@ -264,7 +252,27 @@ export function useMessages(
 					// render. Anything holding a Msg reference across events
 					// must re-read it from here — ``currentReplyRef`` below,
 					// everything else looks the reply up by id.
-					const updated = { ...reply, content: [...reply.content] };
+					// Deep-clone data blocks so memoised bubbles see a new
+					// ``name`` / payload identity after live SSE restores
+					// filenames that the SDK would otherwise drop.
+					const updated = {
+						...reply,
+						content: reply.content.map((block) => {
+							if (block.type === 'data') return { ...block };
+							if (
+								block.type === 'tool_result' &&
+								Array.isArray(block.output)
+							) {
+								return {
+									...block,
+									output: block.output.map((b) =>
+										b.type === 'data' ? { ...b } : b,
+									),
+								};
+							}
+							return block;
+						}),
+					};
 					msgsRef.current = msgsRef.current.map((m) => (m === reply ? updated : m));
 					if (currentReplyRef.current?.id === reply.id) {
 						currentReplyRef.current = updated;

@@ -3938,6 +3938,7 @@ class Agent:
                     reply_id=self.state.reply_id,
                     block_id=data_block.id,
                     media_type=data_block.source.media_type,
+                    name=data_block.name,
                 )
             yield DataBlockDeltaEvent(
                 reply_id=self.state.reply_id,
@@ -3973,13 +3974,17 @@ class Agent:
                     yield ToolResultDataDeltaEvent(
                         reply_id=self.state.reply_id,
                         tool_call_id=tool_call_id,
+                        block_id=block.id,
                         media_type=block.source.media_type,
                         data=block.source.data,
+                        name=block.name,
                     )
                 elif isinstance(block.source, URLSource):
                     yield ToolResultDataDeltaEvent(
                         reply_id=self.state.reply_id,
                         tool_call_id=tool_call_id,
+                        block_id=block.id,
                         media_type=block.source.media_type,
                         url=str(block.source.url),
+                        name=block.name,
                     )

@@ -673,6 +673,8 @@
 		"changeServer": "Change server",
 		"loginFailed": "Sign-in failed",
 		"registerFailed": "Registration failed",
+		"rememberPassword": "Remember password",
+		"sessionExpired": "Your session has expired. Please sign in again.",
 		"passwordMismatch": "Passwords do not match.",
 		"passwordTooShort": "Password must be at least 6 characters."
 	},

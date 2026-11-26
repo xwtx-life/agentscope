@@ -394,6 +394,8 @@ class ToolResultDataDeltaEvent(EventBase):
     """Base64-encoded binary data, mutually exclusive with `url`."""
     url: str | None = None
     """URL pointing to the binary content, mutually exclusive with `data`."""
+    name: str | None = None
+    """Original filename when the block is a downloadable attachment."""
 
     @model_validator(mode="after")
     def validate_data_source(self) -> Self:

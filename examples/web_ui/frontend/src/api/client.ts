@@ -122,6 +122,12 @@ async function streamRequest(path: string, options: RequestOptions = {}): Promis
 	if (!res.ok) {
 		const detail = localizeApiDetail(await extractErrorDetail(res));
 		const error = new ApiError(res.status, detail);
+		// Authenticated request got 401 → session expired / invalid; force re-login.
+		// Skip for anonymous endpoints (e.g. wrong password on /auth/login).
+		if (res.status === 401 && !anonymous) {
+			forceLogout(detail);
+			throw error;
+		}
 		if (!silent) toast.error(detail);
 		throw error;
 	}
@@ -192,6 +198,54 @@ export function clearSession() {
 	localStorage.removeItem('department_name');
 }
 
+/** Decode JWT `exp` (seconds). Returns null if the token is not a JWT or has no exp. */
+function getTokenExpiryMs(token: string): number | null {
+	try {
+		const parts = token.split('.');
+		if (parts.length < 2) return null;
+		const payload = JSON.parse(atob(parts[1]!.replace(/-/g, '+').replace(/_/g, '/'))) as {
+			exp?: unknown;
+		};
+		return typeof payload.exp === 'number' ? payload.exp * 1000 : null;
+	} catch {
+		return null;
+	}
+}
+
+export function isTokenExpired(token = getAccessToken()): boolean {
+	if (!token) return true;
+	const expMs = getTokenExpiryMs(token);
+	// No exp claim → treat as valid; server will still reject if invalid.
+	if (expMs === null) return false;
+	return expMs <= Date.now();
+}
+
 export function isLoggedIn() {
-	return !!getAccessToken() && !!getBaseUrl();
+	const token = getAccessToken();
+	if (!token || !getBaseUrl()) return false;
+	if (isTokenExpired(token)) {
+		clearSession();
+		return false;
+	}
+	return true;
+}
+
+let logoutInFlight = false;
+
+/**
+ * Clear the session and redirect to the login page.
+ * Deduplicates concurrent 401s so the user only sees one toast / redirect.
+ */
+export function forceLogout(message?: string) {
+	if (logoutInFlight) return;
+	logoutInFlight = true;
+	clearSession();
+	const path = window.location.pathname;
+	const onAuthPage = path.startsWith('/login') || path.startsWith('/register');
+	if (!onAuthPage) {
+		toast.error(message || '登录已过期，请重新登录');
+		window.location.replace('/login');
+	} else {
+		logoutInFlight = false;
+	}
 }
