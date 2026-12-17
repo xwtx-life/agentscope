@@ -72,6 +72,8 @@ export function legacyCssChrome106(): Plugin {
 					});
 					let css = new TextDecoder('utf-8').decode(result.code);
 					css = stripModernColor(css);
+					// Chrome 106 has no dynamic/small/large viewport units.
+					css = css.replace(/(\d*\.?\d+)(?:dvh|svh|lvh)\b/gi, '$1vh');
 					chunk.source = css;
 				} catch (err) {
 					this.warn(

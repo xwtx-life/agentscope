@@ -1,3 +1,4 @@
+import './lib/browser-polyfills';
 import './lib/crypto-polyfill';
 
 import { StrictMode } from 'react';
