@@ -7,6 +7,7 @@ WORKDIR /app
 COPY examples/web_ui/package.json examples/web_ui/pnpm-lock.yaml examples/web_ui/pnpm-workspace.yaml ./
 COPY examples/web_ui/frontend/package.json ./frontend/package.json
 COPY examples/web_ui/backend/package.json ./backend/package.json
+COPY examples/web_ui/patches ./patches
 RUN pnpm install --frozen-lockfile
 
 COPY examples/web_ui/frontend ./frontend
