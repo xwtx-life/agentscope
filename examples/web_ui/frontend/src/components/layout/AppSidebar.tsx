@@ -1,4 +1,5 @@
 import {
+	AudioWaveform,
 	BookText,
 	BotMessageSquare,
 	Cable,
@@ -124,6 +125,13 @@ export function AppSidebar() {
 			icon: <Folders />,
 			active: location.pathname === '/management',
 			onClick: () => navigate('/management'),
+		},
+		{
+			key: 'voice-profile',
+			label: t('common.voiceProfile'),
+			icon: <AudioWaveform />,
+			active: location.pathname === '/voice-profile',
+			onClick: () => navigate('/voice-profile'),
 		},
 		...(isAdmin
 			? [

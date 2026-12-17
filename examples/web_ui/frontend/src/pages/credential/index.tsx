@@ -218,7 +218,7 @@ function ModelTable({
 							const custom = isCustomModel(model);
 							return (
 								<TableRow
-									key={model.name}
+									key={chat ? `${chat.model_class}:${chat.name}` : model.name}
 									className="border-border hover:bg-row-hover"
 								>
 									<TableCell className="px-4 py-2.5 text-[12.5px] text-foreground">

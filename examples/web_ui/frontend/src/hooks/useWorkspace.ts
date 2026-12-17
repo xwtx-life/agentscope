@@ -4,18 +4,26 @@ import { workspaceApi } from '@/api';
 import type { MCPClient, MCPClientStatus, Skill } from '@/api';
 import type { UploadOptions } from '@/api/workspace';
 
-export function useWorkspace(agentId: string | null, sessionId: string | null) {
+export function useWorkspace(
+	agentId: string | null,
+	sessionId: string | null,
+	_mcpVisible = false,
+) {
+	void _mcpVisible;
 	const [mcps, setMcps] = useState<MCPClientStatus[]>([]);
 	const [skills, setSkills] = useState<Skill[]>([]);
 	const [loading, setLoading] = useState(false);
+	const [refreshing, setRefreshing] = useState(false);
 	const [skillsLoading, setSkillsLoading] = useState(false);
-	const [error, setError] = useState<Error | null>(null);
+	const [mcpError, setMcpError] = useState<Error | null>(null);
+	const [skillsError, setSkillsError] = useState<Error | null>(null);
 
 	const refetch = useCallback(async () => {
 		// MCP disabled for this deployment — do not hit /workspace/mcp.
 		setMcps([]);
 		setLoading(false);
-		setError(null);
+		setRefreshing(false);
+		setMcpError(null);
 	}, []);
 
 	const refetchSkills = useCallback(async () => {
@@ -23,11 +31,12 @@ export function useWorkspace(agentId: string | null, sessionId: string | null) {
 			setSkills([]);
 			return;
 		}
+		setSkillsError(null);
 		setSkillsLoading(true);
 		try {
 			setSkills(await workspaceApi.skill.list(agentId, sessionId));
 		} catch (e) {
-			setError(e as Error);
+			setSkillsError(e as Error);
 		} finally {
 			setSkillsLoading(false);
 		}
@@ -41,16 +50,38 @@ export function useWorkspace(agentId: string | null, sessionId: string | null) {
 	}, [refetchSkills]);
 
 	const addMcps = useCallback(async (_clients: MCPClient[]) => {
+		void _clients;
 		throw new Error('MCP is disabled on this deployment.');
 	}, []);
 
 	const addMcpsFromLibrary = useCallback(async (_mcpIds: string[]) => {
+		void _mcpIds;
 		throw new Error('MCP is disabled on this deployment.');
 	}, []);
 
 	const removeMcp = useCallback(async (_mcpName: string) => {
+		void _mcpName;
 		throw new Error('MCP is disabled on this deployment.');
 	}, []);
+
+	const setMcpEnabled = useCallback(
+		async (_mcpName: string, _enabled: boolean) => {
+			void _mcpName;
+			void _enabled;
+			throw new Error('MCP is disabled on this deployment.');
+		},
+		[],
+	);
+
+	const setMcpToolEnabled = useCallback(
+		async (_mcpName: string, _toolName: string, _enabled: boolean) => {
+			void _mcpName;
+			void _toolName;
+			void _enabled;
+			throw new Error('MCP is disabled on this deployment.');
+		},
+		[],
+	);
 
 	const uploadSkill = useCallback(
 		async (files: File[], options: UploadOptions = {}) => {
@@ -88,11 +119,15 @@ export function useWorkspace(agentId: string | null, sessionId: string | null) {
 	return {
 		mcps,
 		loading,
-		error,
+		refreshing,
+		mcpError,
+		error: mcpError ?? skillsError,
 		refetch,
 		addMcps,
 		addMcpsFromLibrary,
 		removeMcp,
+		setMcpEnabled,
+		setMcpToolEnabled,
 		skills,
 		skillsLoading,
 		uploadSkill,

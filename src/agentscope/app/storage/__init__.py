@@ -27,6 +27,7 @@ from ._model import (
     SessionNaming,
     SessionKnowledgeConfig,
     SessionRecord,
+    SessionListItem,
     SessionOrigin,
     SessionSource,
     UserOrigin,
@@ -48,6 +49,9 @@ from ._model import (
     SkillSubmissionRecord,
     SkillSubmissionStatus,
     ChatModelConfig,
+    ASRModelConfig,
+    PipelineVoiceConfig,
+    ChatModelSnapshot,
     RealtimeModelConfig,
     TTSModelConfig,
     EmbeddingModelConfig,
@@ -57,6 +61,8 @@ from ._model import (
     TeamMember,
     AgentChatConfig,
     InviteConfig,
+    VoiceProfileData,
+    VoiceProfileRecord,
 )
 
 if TYPE_CHECKING:
@@ -78,7 +84,13 @@ def __getattr__(name: str) -> object:
     AsyncSQLAlchemyStorage``. SQLAlchemy is imported only at that point.
     """
     if name == "AsyncSQLAlchemyStorage":
-        from ._sql import AsyncSQLAlchemyStorage as _AsyncSQLAlchemyStorage
+        try:
+            from ._sql import AsyncSQLAlchemyStorage as _AsyncSQLAlchemyStorage
+        except ModuleNotFoundError as error:
+            raise ImportError(
+                "AsyncSQLAlchemyStorage requires sqlalchemy. "
+                'Install it with: pip install "agentscope[storage-sql]"',
+            ) from error
 
         return _AsyncSQLAlchemyStorage
     raise AttributeError(
@@ -112,6 +124,7 @@ __all__ = [
     "SessionNaming",
     "SessionKnowledgeConfig",
     "SessionRecord",
+    "SessionListItem",
     "SessionOrigin",
     "SessionSource",
     "UserOrigin",
@@ -133,6 +146,9 @@ __all__ = [
     "SkillSubmissionRecord",
     "SkillSubmissionStatus",
     "ChatModelConfig",
+    "ASRModelConfig",
+    "PipelineVoiceConfig",
+    "ChatModelSnapshot",
     "RealtimeModelConfig",
     "TTSModelConfig",
     "EmbeddingModelConfig",
@@ -143,4 +159,6 @@ __all__ = [
     "ScheduleData",
     "ScheduleRecord",
     "ScheduleSource",
+    "VoiceProfileData",
+    "VoiceProfileRecord",
 ]

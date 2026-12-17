@@ -83,17 +83,30 @@ export function LlmSelect({
 			type,
 			credential_id: credentialId,
 			model: card.name,
+			model_class: card.model_class,
 			parameters: defaults,
 			context_size: card.context_size ?? null,
 			extra_body: card.extra_body ?? null,
 		});
 	};
 
-	const displayLabel = value?.model
-		? value.model
-		: loading
-			? t('llm-select.loading')
-			: (placeholder ?? t('llm-select.placeholder'));
+	const displayLabel = (() => {
+		if (!value?.model) {
+			return loading ? t('llm-select.loading') : (placeholder ?? t('llm-select.placeholder'));
+		}
+		const items = groups[value.type];
+		if (items) {
+			for (const { models } of items) {
+				const card = models.find(
+					(m) =>
+						m.name === value.model &&
+						(!value.model_class || m.model_class === value.model_class),
+				);
+				if (card) return card.label;
+			}
+		}
+		return value.model;
+	})();
 
 	return (
 		<DropdownMenu>
@@ -126,7 +139,7 @@ export function LlmSelect({
 								{isSingle
 									? usable[0].models.map((m) => (
 											<DropdownMenuItem
-												key={m.name}
+												key={`${m.model_class}:${m.name}`}
 												onSelect={() =>
 													handleSelect(
 														type,
@@ -135,7 +148,7 @@ export function LlmSelect({
 													)
 												}
 											>
-												{m.name}
+												{m.label}
 											</DropdownMenuItem>
 										))
 									: usable.map(({ credential, models }) => (
@@ -147,7 +160,7 @@ export function LlmSelect({
 													<DropdownMenuSubContent className="max-h-60 overflow-y-auto">
 														{models.map((m) => (
 															<DropdownMenuItem
-																key={m.name}
+																key={`${m.model_class}:${m.name}`}
 																onSelect={() =>
 																	handleSelect(
 																		type,

@@ -30,7 +30,15 @@ async function fetchGroups(): Promise<Record<string, CredentialWithModels[]>> {
 				const merged = custom
 					.filter(isCustomChat)
 					.map((m) => m as unknown as ModelCard)
-					.sort((a, b) => b.name.localeCompare(a.name, undefined, { numeric: true }));
+					.sort((a, b) => {
+						const byReleaseDate = (b.release_date ?? '').localeCompare(
+							a.release_date ?? '',
+						);
+						return (
+							byReleaseDate ||
+							b.name.localeCompare(a.name, undefined, { numeric: true })
+						);
+					});
 				result[type].push({ credential, models: merged });
 			} catch {
 				result[type].push({ credential, models: [] });

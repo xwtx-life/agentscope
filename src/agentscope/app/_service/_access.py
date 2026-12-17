@@ -396,9 +396,11 @@ class ResourceAccessService:
             view = self._build_view(own, viewer_id, True)
             return await self._maybe_attach_owner_name(view)
 
-        for ref in await self._list_refs(viewer_id, resource_kind):
-            if ref.resource_id != resource_id:
-                continue
+        for ref in await self._resolve_refs(
+            viewer_id,
+            resource_kind,
+            resource_id,
+        ):
             record = await self._get_owned(
                 resource_kind,
                 ref.owner_id,
@@ -436,9 +438,11 @@ class ResourceAccessService:
         if record is not None:
             return record
 
-        for ref in await self._list_refs(viewer_id, ResourceKind.CREDENTIAL):
-            if ref.resource_id != credential_id:
-                continue
+        for ref in await self._resolve_refs(
+            viewer_id,
+            ResourceKind.CREDENTIAL,
+            credential_id,
+        ):
             record = await self._storage.get_credential(
                 ref.owner_id,
                 ref.resource_id,
@@ -483,9 +487,11 @@ class ResourceAccessService:
                 return None
             return record
 
-        for ref in await self._list_refs(viewer_id, ResourceKind.AGENT):
-            if ref.resource_id != agent_id:
-                continue
+        for ref in await self._resolve_refs(
+            viewer_id,
+            ResourceKind.AGENT,
+            agent_id,
+        ):
             record = await self._storage.get_agent(
                 ref.owner_id,
                 ref.resource_id,
@@ -513,12 +519,11 @@ class ResourceAccessService:
         if record is not None:
             return record
 
-        for ref in await self._list_refs(
+        for ref in await self._resolve_refs(
             viewer_id,
             ResourceKind.KNOWLEDGE_BASE,
+            knowledge_base_id,
         ):
-            if ref.resource_id != knowledge_base_id:
-                continue
             record = await self._storage.get_knowledge_base(
                 ref.owner_id,
                 ref.resource_id,
@@ -560,9 +565,7 @@ class ResourceAccessService:
         if own is not None:
             return viewer_id, own
 
-        for ref in await self._list_refs(viewer_id, kind):
-            if ref.resource_id != resource_id:
-                continue
+        for ref in await self._resolve_refs(viewer_id, kind, resource_id):
             record = await self._get_owned(
                 kind,
                 ref.owner_id,
@@ -661,6 +664,33 @@ class ResourceAccessService:
             return view
         enriched = await self._attach_owner_names([view])
         return enriched[0]
+
+    async def _resolve_refs(
+        self,
+        viewer_id: str,
+        kind: ResourceKind,
+        resource_id: str,
+    ) -> list[ResourceRef]:
+        """Use list priority when a direct lookup has multiple matches."""
+        resolver = getattr(self._policy, "resolve_accessible", None)
+        if resolver is not None:
+            refs = await resolver(viewer_id, kind, resource_id, self._storage)
+            matches = [
+                ref
+                for ref in refs
+                if ref.kind == kind and ref.resource_id == resource_id
+            ]
+            # The inherited resolver already enumerated in list order.
+            if len(matches) <= 1 or (
+                getattr(resolver, "__func__", None)
+                is ResourceAccessPolicyBase.resolve_accessible
+            ):
+                return matches
+
+        # Legacy policies and ambiguous index results use the same ordered
+        # grants as the list endpoint, including each grant's permission.
+        refs = await self._list_refs(viewer_id, kind)
+        return [ref for ref in refs if ref.resource_id == resource_id]
 
     async def _list_refs(
         self,

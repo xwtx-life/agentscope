@@ -14,6 +14,8 @@ from ..._logging import logger
 # gateways so the UI can surface a timeout instead.
 _COMPAT_GATEWAY_TIMEOUT_SECS = 90.0
 
+REPLY_PIPELINE_VOICE = "_agentscope_pipeline_voice"
+REPLY_CHAT_CONFIG = "_agentscope_chat_config"
 
 async def get_model(
     user_id: str,
@@ -28,6 +30,9 @@ async def get_model(
     :meth:`ResourceAccessService.resolve_credential` which returns the
     raw record (not the masked view) — required for making real
     provider calls.
+
+    Matching model-card defaults fill omitted parameters. Explicitly
+    configured values, including ``None``, take precedence.
 
     Args:
         user_id (`str`):
@@ -46,6 +51,8 @@ async def get_model(
         `HTTPException`:
             404 when the credential is neither owned by ``user_id`` nor
             shared to them.
+        `ValueError`:
+            If the credential does not support the explicit model class.
     """
     credential_record = await access.resolve_credential(
         user_id,
@@ -53,16 +60,59 @@ async def get_model(
     )
 
     credential = CredentialFactory.from_dict(credential_record.data)
-    model_cls = credential.get_chat_model_class()
+    if config.model_class:
+        for model_cls in credential.get_chat_model_classes():
+            if getattr(model_cls, "type", "") == config.model_class:
+                break
+        else:
+            raise ValueError(
+                f"Chat model class {config.model_class!r} is not available "
+                f"for credential {config.credential_id!r}.",
+            )
+    else:
+        model_cls = credential.get_chat_model_class()
+
+    card = None
+    try:
+        card = next(
+            (
+                candidate
+                for candidate in model_cls.list_models()
+                if candidate.name == config.model
+            ),
+            None,
+        )
+    except Exception:  # pylint: disable=broad-except
+        logger.debug(
+            "Failed to look up model card for %s, using defaults.",
+            config.model,
+        )
+
+    card_defaults = (
+        {
+            name: override["default"]
+            for name, override in card.parameters_overrides.items()
+            if isinstance(override, dict) and "default" in override
+        }
+        if card is not None
+        else {}
+    )
+    merged_parameters = {**card_defaults, **config.parameters}
+    continuation = {}
+    if "max_continuations" in merged_parameters:
+        continuation["max_continuations"] = merged_parameters.pop(
+            "max_continuations",
+        )
     parameters = (
-        model_cls.Parameters(**config.parameters)
-        if config.parameters
+        model_cls.Parameters(**merged_parameters)
+        if merged_parameters
         else None
     )
     init_kwargs: dict = {
         "credential": credential,
         "model": config.model,
         "parameters": parameters,
+        **continuation,
     }
     sig = inspect.signature(model_cls.__init__).parameters
     base_url = getattr(credential, "base_url", None)
@@ -77,21 +127,23 @@ async def get_model(
     model = model_cls(**init_kwargs)
 
     # Prefer an explicit config override (custom / NewAPI models), else the
-    # built-in model card when one matches.
-    if config.context_size is not None:
-        model.context_size = config.context_size
-    else:
+    # built-in model card when one matches. Keep metadata application
+    # best-effort for custom models that do not expose a formatter.
+    if card is not None:
         try:
-            for card in model_cls.list_models():
-                if card.name == config.model:
-                    model.context_size = card.context_size
-                    model.formatter.input_types = card.input_types
-                    break
+            model.context_size = (
+                config.context_size
+                if config.context_size is not None
+                else card.context_size
+            )
+            model.formatter.input_types = card.input_types
         except Exception:  # pylint: disable=broad-except
             logger.debug(
-                "Failed to look up model card for %s, using defaults.",
+                "Failed to apply model card metadata for %s.",
                 config.model,
             )
+    elif config.context_size is not None:
+        model.context_size = config.context_size
 
     return model
 

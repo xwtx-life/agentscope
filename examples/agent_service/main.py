@@ -23,7 +23,12 @@ from agentscope.app.workspace_manager import LocalWorkspaceManager
 from agentscope.mcp import MCPClient, StdioMCPConfig, HttpMCPConfig
 from agentscope.middleware import AgenticMemoryMiddleware, MiddlewareBase
 from agentscope.permission import PermissionContext, PermissionMode
-from agentscope.rag import ApproxTokenChunker, QdrantStore
+from agentscope.rag import (
+    ApproxTokenChunker,
+    MarkdownHeaderChunker,
+    QdrantStore,
+    RecursiveTokenChunker,
+)
 from agentscope.workspace import WorkspaceBase
 
 from auth import (
@@ -189,7 +194,11 @@ app = create_app(
     blob_store=LocalBlobStore(root_dir=_BLOB_ROOT),
     # Chunker classes users can pick from when creating a knowledge base;
     # the chosen type and parameters are pinned on the knowledge base.
-    knowledge_chunkers=[ApproxTokenChunker],
+    knowledge_chunkers=[
+        ApproxTokenChunker,
+        RecursiveTokenChunker,
+        MarkdownHeaderChunker,
+    ],
     # Resource hubs the UI browses under /hub. MCP hubs off unless
     # AGENTSCOPE_ENABLE_MCP=1. SkillHub is the sole skill source —
     # URL/token come from env defaults, then Redis settings (admin UI).

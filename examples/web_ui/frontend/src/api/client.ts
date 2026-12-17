@@ -7,8 +7,16 @@ const FIXED_SERVER_URL = 'http://41.240.32.95:18082';
 export const getBaseUrl = () =>
 	localStorage.getItem('server_url') || FIXED_SERVER_URL;
 export const getAccessToken = () => localStorage.getItem('access_token') ?? '';
+export const getUserId = () =>
+	localStorage.getItem('user_id') ?? localStorage.getItem('username') ?? '';
 /** Display name cached after login — not used for auth. */
 export const getUsername = () => localStorage.getItem('username') ?? '';
+
+/** Fixed destination and identity for work that outlives the current view. */
+export interface ApiScope {
+	readonly baseUrl: string;
+	readonly userId: string;
+}
 
 /**
  * Structured error thrown for non-2xx HTTP responses.
@@ -17,12 +25,14 @@ export const getUsername = () => localStorage.getItem('username') ?? '';
 export class ApiError extends Error {
 	readonly status: number;
 	readonly detail: string;
+	readonly code?: string;
 
-	constructor(status: number, detail: string) {
+	constructor(status: number, detail: string, code?: string) {
 		super(detail);
 		this.name = 'ApiError';
 		this.status = status;
 		this.detail = detail;
+		this.code = code;
 	}
 }
 
@@ -35,6 +45,8 @@ interface RequestOptions {
 	signal?: AbortSignal;
 	/** Overrides the stored server URL. Lets the setup page probe an address before persisting it. */
 	baseUrl?: string;
+	/** Overrides the stored user id (e.g. for scoped background/voice work). */
+	userId?: string;
 	/** Overrides the stored Bearer token (e.g. right after login before persist). */
 	token?: string;
 	/** When true, do not send Authorization (public endpoints). */
@@ -43,15 +55,28 @@ interface RequestOptions {
 	timeoutMs?: number;
 }
 
+export type ApiRequestOptions = Pick<
+	RequestOptions,
+	| 'baseUrl'
+	| 'userId'
+	| 'silent'
+	| 'signal'
+	| 'timeoutMs'
+	| 'token'
+	| 'anonymous'
+>;
+
 /** Reported when `timeoutMs` elapses. Real 408s come from a server, so either way the request did not complete in time. */
 export const TIMEOUT_STATUS = 408;
 
 function buildHeaders(
 	hasBody: boolean,
-	options: { token?: string; anonymous?: boolean } = {},
+	options: { userId?: string; token?: string; anonymous?: boolean } = {},
 ): Record<string, string> {
 	const headers: Record<string, string> = {};
 	if (hasBody) headers['Content-Type'] = 'application/json';
+	const userId = options.userId ?? getUserId();
+	if (userId) headers['X-User-ID'] = userId;
 	if (!options.anonymous) {
 		const token = options.token ?? getAccessToken();
 		if (token) headers['Authorization'] = `Bearer ${token}`;
@@ -60,16 +85,24 @@ function buildHeaders(
 }
 
 /** Parse the response body and extract the `detail` field if the backend returned JSON. */
-async function extractErrorDetail(res: Response): Promise<string> {
+async function extractErrorDetail(res: Response): Promise<{ detail: string; code?: string }> {
 	const text = await res.text();
 	try {
 		const json = JSON.parse(text) as { detail?: unknown };
-		if (typeof json.detail === 'string') return json.detail;
-		if (json.detail !== undefined) return JSON.stringify(json.detail);
+		if (typeof json.detail === 'string') return { detail: json.detail };
+		if (json.detail && typeof json.detail === 'object') {
+			const detail = json.detail as { message?: unknown; code?: unknown };
+			if (typeof detail.message === 'string')
+				return {
+					detail: detail.message,
+					code: typeof detail.code === 'string' ? detail.code : undefined,
+				};
+		}
+		if (json.detail !== undefined) return { detail: JSON.stringify(json.detail) };
 	} catch {
 		// not JSON – fall through
 	}
-	return text || res.statusText;
+	return { detail: text || res.statusText };
 }
 
 async function streamRequest(path: string, options: RequestOptions = {}): Promise<Response> {
@@ -80,6 +113,7 @@ async function streamRequest(path: string, options: RequestOptions = {}): Promis
 		signal,
 		silent = false,
 		baseUrl,
+		userId,
 		token,
 		anonymous,
 		timeoutMs,
@@ -97,10 +131,19 @@ async function streamRequest(path: string, options: RequestOptions = {}): Promis
 
 	let res: Response;
 	try {
+		const isFormData = body instanceof FormData;
 		res = await fetch(url.toString(), {
 			method,
-			headers: buildHeaders(body !== undefined, { token, anonymous }),
-			body: body ? JSON.stringify(body) : undefined,
+			headers: buildHeaders(body !== undefined && !isFormData, {
+				userId,
+				token,
+				anonymous,
+			}),
+			body: isFormData
+				? body
+				: body !== undefined
+					? JSON.stringify(body)
+					: undefined,
 			signal: combined,
 		});
 	} catch (e) {
@@ -120,8 +163,9 @@ async function streamRequest(path: string, options: RequestOptions = {}): Promis
 	}
 
 	if (!res.ok) {
-		const detail = localizeApiDetail(await extractErrorDetail(res));
-		const error = new ApiError(res.status, detail);
+		const { detail: rawDetail, code } = await extractErrorDetail(res);
+		const detail = localizeApiDetail(rawDetail);
+		const error = new ApiError(res.status, detail, code);
 		// Authenticated request got 401 → session expired / invalid; force re-login.
 		// Skip for anonymous endpoints (e.g. wrong password on /auth/login).
 		if (res.status === 401 && !anonymous) {
@@ -145,41 +189,31 @@ export const client = {
 	get: <T>(
 		path: string,
 		params?: Record<string, string>,
-		options?: {
-			silent?: boolean;
-			baseUrl?: string;
-			token?: string;
-			anonymous?: boolean;
-			timeoutMs?: number;
-		},
+		options?: ApiRequestOptions,
 	) => request<T>(path, { method: 'GET', params, ...options }),
 	post: <T>(
 		path: string,
 		body?: unknown,
 		params?: Record<string, string>,
-		options?: {
-			silent?: boolean;
-			signal?: AbortSignal;
-			timeoutMs?: number;
-			baseUrl?: string;
-			token?: string;
-			anonymous?: boolean;
-		},
+		options?: ApiRequestOptions,
 	) => request<T>(path, { method: 'POST', body, params, ...options }),
 	put: <T>(
 		path: string,
 		body?: unknown,
 		params?: Record<string, string>,
-		options?: { silent?: boolean; baseUrl?: string; anonymous?: boolean },
-	) => request<T>(path, { method: 'PUT', body, params, silent: options?.silent, ...options }),
+		options?: ApiRequestOptions,
+	) => request<T>(path, { method: 'PUT', body, params, ...options }),
 	patch: <T>(
 		path: string,
 		body?: unknown,
 		params?: Record<string, string>,
-		options?: { silent?: boolean; baseUrl?: string; anonymous?: boolean },
-	) => request<T>(path, { method: 'PATCH', body, params, silent: options?.silent, ...options }),
-	delete: <T = void>(path: string, params?: Record<string, string>) =>
-		request<T>(path, { method: 'DELETE', params }),
+		options?: ApiRequestOptions,
+	) => request<T>(path, { method: 'PATCH', body, params, ...options }),
+	delete: <T = void>(
+		path: string,
+		params?: Record<string, string>,
+		options?: ApiRequestOptions,
+	) => request<T>(path, { method: 'DELETE', params, ...options }),
 	stream: (path: string, options?: RequestOptions) => streamRequest(path, options),
 };
 

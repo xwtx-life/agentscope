@@ -1,6 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { Onborda, OnbordaProvider } from 'onborda';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
 	createBrowserRouter,
 	Navigate,
@@ -16,21 +16,23 @@ import { AppLayout } from '@/components/layout/AppLayout';
 import { buildChatTour } from '@/components/tour/chatTourSteps';
 import { TourCard } from '@/components/tour/TourCard';
 import { UploadProvider } from '@/context/UploadContext';
+import { subscribeToVoiceProfileChanges } from '@/hooks/useVoiceProfiles';
 import { useTranslation } from '@/i18n/useI18n';
 import { queryClient } from '@/lib/query-client';
 import { AdminPage } from '@/pages/admin';
+import { AuditPage } from '@/pages/audit';
 import { ChannelPage } from '@/pages/channel';
 import { ChatPage } from '@/pages/chat';
 import { CredentialPage } from '@/pages/credential';
 import { KnowledgePage } from '@/pages/knowledge';
 import { LoginPage } from '@/pages/login';
+import { ManagementPage } from '@/pages/management';
+import { ProfilePage } from '@/pages/profile';
 import { RegisterPage } from '@/pages/register';
 import { SchedulePage } from '@/pages/schedule';
 import { ensureFixedServerUrl, SetupPage } from '@/pages/setup';
-import { AuditPage } from '@/pages/audit';
-import { ManagementPage } from '@/pages/management';
-import { ProfilePage } from '@/pages/profile';
 import { UsersPage } from '@/pages/users';
+import { VoiceProfilePage } from '@/pages/voice-profile';
 
 // Pin API host for this deployment (overrides any stale localStorage value).
 ensureFixedServerUrl();
@@ -125,6 +127,7 @@ function buildRouter(onAuthed: () => void) {
 						{ path: '/users', element: <UsersPage /> },
 						{ path: '/audit', element: <AuditPage /> },
 						{ path: '/profile', element: <ProfilePage /> },
+						{ path: '/voice-profile', element: <VoiceProfilePage /> },
 					],
 				},
 			],
@@ -155,6 +158,7 @@ function App() {
 			}),
 		[],
 	);
+	useEffect(subscribeToVoiceProfileChanges, []);
 
 	return (
 		<QueryClientProvider client={queryClient}>
